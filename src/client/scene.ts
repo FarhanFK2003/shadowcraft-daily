@@ -15,7 +15,9 @@ const COLORS = {
 
 const CELL_PX = 64;
 const WALL_THICKNESS = 0.16;
-const VIEW_DIRECTION = new THREE.Vector3(1, 0.82, 1).normalize();
+// True isometric: looking down the (1, 1, 1) diagonal puts the x, y and z axes
+// 120° apart on screen (elevation ≈ 35.26°, azimuth 45°).
+const VIEW_DIRECTION = new THREE.Vector3(1, 1, 1).normalize();
 
 type WallOverlay = {
   canvas: HTMLCanvasElement;
@@ -509,7 +511,9 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
       // A faded wall must not hide its own target overlay behind it.
       material.depthWrite = !behind;
     }
-    if (overlay) overlay.renderOrder = behind ? 2 : 0;
+    // Overlays always draw after the walls: distance sorting alone can put a
+    // wall box in front of its own overlay at some angles and room sizes.
+    if (overlay) overlay.renderOrder = 2;
   }
 
   /** Immediate orbit (drag). Angles in radians. */
@@ -531,6 +535,16 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     const turns = Math.round((orbit.azimuth - DEFAULT_AZIMUTH) / (Math.PI * 2));
     orbit.targetAzimuth = DEFAULT_AZIMUTH + turns * Math.PI * 2;
     orbit.targetElevation = DEFAULT_ELEVATION;
+  }
+
+  /** Jumps straight to the default isometric view (used when a puzzle loads). */
+  function snapView(): void {
+    orbit.azimuth = DEFAULT_AZIMUTH;
+    orbit.elevation = DEFAULT_ELEVATION;
+    orbit.targetAzimuth = DEFAULT_AZIMUTH;
+    orbit.targetElevation = DEFAULT_ELEVATION;
+    fittedElevation = Number.NaN;
+    updateCamera();
   }
 
   function isDefaultView(): boolean {
@@ -608,6 +622,7 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     setAutoRotate,
     rotateStep,
     resetView,
+    snapView,
     isDefaultView,
   };
 }

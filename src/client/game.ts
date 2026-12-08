@@ -153,7 +153,7 @@ function startSession(next: Session, fixedStart = true): void {
   setLayer(0);
   setTool('build');
   el.par.textContent = String(next.par);
-  view.resetView();
+  view.snapView();
   updateViewButton();
   refresh();
 }
@@ -439,7 +439,7 @@ function showScreen(name: ScreenName): void {
   // Menus slowly turn the scene; gameplay returns to the default view.
   view.setAutoRotate(name !== 'play');
   if (name === 'play') {
-    view.resetView();
+    view.snapView();
     updateViewButton();
   } else {
     view.showGhost(null, false);
