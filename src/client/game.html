@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, width=device-width, height=device-height, user-scalable=0"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>ShadowCraft</title>
+    <link rel="stylesheet" type="text/css" href="game.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <header class="hud hud-top">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1 class="brand-name">ShadowCraft</h1>
+      </div>
+      <p class="tagline">Shape the shadow</p>
+    </header>
+    <footer class="hud hud-bottom">
+      <div class="selection-pill" id="selection-pill" aria-live="polite">
+        <span class="swatch" id="selection-swatch"></span>
+        <span id="selection-label">Tap a shape to select it</span>
+      </div>
+    </footer>
+    <script type="module" src="game.ts"></script>
+  </body>
+</html>
