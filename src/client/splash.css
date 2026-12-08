@@ -1,11 +1,11 @@
 :root {
-  --bg: #0a0f1c;
-  --text: #e8ecf6;
-  --muted: #8a94ad;
-  --accent: #6c8cff;
-  --coral: #ff6b5b;
-  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial,
-    sans-serif;
+  --bg: #f1efea;
+  --ink: #1f2124;
+  --muted: #6d7075;
+  --line: #dcd8d0;
+  --graphite: #66696e;
+  --amber: #e0892b;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
 * {
@@ -21,11 +21,10 @@ body {
 
 body {
   background:
-    radial-gradient(ellipse at 50% 35%, rgba(108, 140, 255, 0.16), transparent 60%),
-    linear-gradient(rgba(140, 160, 210, 0.05) 1px, transparent 1px) 0 0 / 28px 28px,
-    linear-gradient(90deg, rgba(140, 160, 210, 0.05) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(rgba(31, 33, 36, 0.045) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(31, 33, 36, 0.045) 1px, transparent 1px) 0 0 / 32px 32px,
     var(--bg);
-  color: var(--text);
+  color: var(--ink);
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
@@ -37,75 +36,100 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   padding: 16px;
   text-align: center;
 }
 
-/* Coral cube casting a blue shadow: the core mechanic in one glance. */
+/* Two projection walls catching the shadow of one block. */
 .emblem {
   position: relative;
-  width: 96px;
-  height: 72px;
-  margin-bottom: 6px;
+  width: 112px;
+  height: 84px;
+  margin-bottom: 8px;
 }
 
-.emblem-cube {
+.wall {
   position: absolute;
-  left: 18px;
-  top: 6px;
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #ff9a8c, var(--coral) 55%, #e2503f);
-  box-shadow: inset -6px -6px 0 rgba(0, 0, 0, 0.12);
+  top: 0;
+  width: 56px;
+  height: 64px;
+  background: #f8f7f3;
+  border: 1px solid var(--line);
 }
 
-.emblem-shadow {
+.wall-left {
+  left: 0;
+  transform: skewY(26deg);
+  transform-origin: top right;
+}
+
+.wall-right {
+  right: 0;
+  transform: skewY(-26deg);
+  transform-origin: top left;
+}
+
+.wall i {
   position: absolute;
-  left: 34px;
-  top: 34px;
-  width: 52px;
-  height: 30px;
-  border-radius: 8px;
-  background: rgba(108, 140, 255, 0.45);
-  border: 2px solid var(--accent);
-  transform: skewX(-35deg);
+  bottom: 8px;
+  width: 22px;
+  height: 22px;
+  background: rgba(224, 137, 43, 0.18);
+  border: 2px solid var(--amber);
+}
+
+.wall-left i {
+  right: 10px;
+}
+
+.wall-right i {
+  left: 10px;
+}
+
+.block {
+  position: absolute;
+  left: 42px;
+  top: 46px;
+  width: 28px;
+  height: 28px;
+  background: var(--graphite);
+  border-radius: 3px;
+  box-shadow: 0 6px 14px rgba(31, 33, 36, 0.18);
 }
 
 .eyebrow {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--amber);
 }
 
 .title {
-  font-size: clamp(2rem, 8vw, 3rem);
+  font-size: clamp(2rem, 8vw, 2.9rem);
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.02em;
   line-height: 1.05;
 }
 
 .tagline {
-  font-size: clamp(0.95rem, 3.5vw, 1.1rem);
+  font-size: clamp(0.92rem, 3.4vw, 1.05rem);
   color: var(--muted);
 }
 
 .start-button {
   margin-top: 12px;
   min-height: 48px;
-  padding: 0 32px;
+  padding: 0 30px;
   border: none;
-  border-radius: 14px;
-  background: var(--coral);
-  color: #1a0d0b;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff;
   font: inherit;
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(255, 107, 91, 0.3);
   transition:
     transform 0.1s ease,
     background-color 0.15s ease;
@@ -113,7 +137,7 @@ body {
 }
 
 .start-button:hover {
-  background: #ff7f71;
+  background: #33363a;
 }
 
 .start-button:active {
@@ -121,25 +145,25 @@ body {
 }
 
 .start-button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--amber);
   outline-offset: 3px;
 }
 
 .hint {
-  font-size: 0.78rem;
+  margin-top: 4px;
+  font-size: 0.76rem;
   color: var(--muted);
-  opacity: 0.8;
 }
 
 /* Short inline feed previews: tighten spacing. */
 @media (max-height: 380px) {
   .splash {
-    gap: 6px;
+    gap: 5px;
   }
 
   .emblem {
     transform: scale(0.8);
-    margin-bottom: 0;
+    margin: -8px 0 -4px;
   }
 
   .hint {

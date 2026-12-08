@@ -25,7 +25,7 @@ type WallOverlay = {
 
 type BlockMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 
-type Animation = { mesh: BlockMesh; start: number; kind: 'in' | 'out' };
+type Animation = { mesh: BlockMesh; start: number; kind: 'in' | 'out' | 'pulse' };
 
 export type Pick =
   | { kind: 'block'; voxel: Voxel; normal: THREE.Vector3 }
@@ -268,6 +268,14 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     }
   }
 
+  /** Solved feedback: a ripple through the structure, bottom to top. */
+  function celebrate(): void {
+    const now = performance.now();
+    [...blockMeshes.values()]
+      .sort((a, b) => a.position.y - b.position.y || a.position.x + a.position.z - (b.position.x + b.position.z))
+      .forEach((mesh, i) => animations.push({ mesh, start: now + i * 45, kind: 'pulse' }));
+  }
+
   function clearBlocks(): void {
     blockMeshes.clear();
     animations.length = 0;
@@ -445,8 +453,11 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     for (let i = animations.length - 1; i >= 0; i--) {
       const anim = animations[i];
       if (!anim) continue;
-      const t = Math.min(1, (now - anim.start) / 220);
-      if (anim.kind === 'in') {
+      if (now < anim.start) continue;
+      const t = Math.min(1, (now - anim.start) / (anim.kind === 'pulse' ? 420 : 220));
+      if (anim.kind === 'pulse') {
+        anim.mesh.scale.setScalar(1 + 0.09 * Math.sin(Math.PI * t));
+      } else if (anim.kind === 'in') {
         anim.mesh.scale.setScalar(Math.max(0.01, easeOutBack(t)));
       } else {
         anim.mesh.scale.setScalar(Math.max(0.01, 1 - t));
@@ -471,6 +482,7 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     addBlock,
     removeBlock,
     clearBlocks,
+    celebrate,
     showEvaluation,
     pick,
     showGhost,

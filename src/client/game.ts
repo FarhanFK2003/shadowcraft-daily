@@ -111,6 +111,10 @@ function currentVoxels(): Voxel[] {
 }
 
 function startSession(next: Session): void {
+  // Soft fade between puzzles.
+  el.canvas.classList.remove('enter');
+  void el.canvas.offsetWidth;
+  el.canvas.classList.add('enter');
   session = next;
   view.setGrid(next.puzzle.size);
   view.clearBlocks();
@@ -207,7 +211,8 @@ function checkSolved(): void {
   if (!evaluate(session.puzzle, currentVoxels()).solved) return;
   solved = true;
   view.showGhost(null, false);
-  window.setTimeout(() => (session?.dailyDate ? showDailyComplete() : showLevelComplete()), 450);
+  view.celebrate();
+  window.setTimeout(() => (session?.dailyDate ? showDailyComplete() : showLevelComplete()), 900);
 }
 
 // ---------------------------------------------------------------------------

@@ -49,6 +49,10 @@ button {
   touch-action: none;
 }
 
+#scene.enter {
+  animation: fade 0.45s ease;
+}
+
 .label {
   font-size: 0.64rem;
   font-weight: 600;
