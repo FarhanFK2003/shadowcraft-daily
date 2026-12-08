@@ -91,35 +91,41 @@
 
     <!-- =========================================================== Home -->
     <section class="screen home" id="home-screen">
-      <div class="home-inner">
-        <div class="wordmark">
-          <span class="mark" aria-hidden="true"><i></i></span>
-          <div>
-            <h1 class="brand">ShadowCraft</h1>
-            <p class="tagline">Shape the shadow. Solve the puzzle.</p>
-          </div>
+      <header class="home-head" id="home-head">
+        <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path class="sc-wall-back" d="M32.00 32.40L56.94 46.80L56.94 18.00L32.00 3.60Z"/><path class="sc-wall-left" d="M32.00 32.40L7.06 46.80L7.06 18.00L32.00 3.60Z"/><path class="sc-floor" d="M32.00 32.40L56.94 46.80L32.00 61.20L7.06 46.80Z"/><path class="sc-shadow" d="M40.31 37.20L56.94 46.80L56.94 37.20L48.63 32.40L48.63 22.80L40.31 18.00Z"/><path class="sc-shadow" d="M23.69 37.20L15.37 42.00L15.37 22.80L23.69 18.00Z"/><path class="sc-block-x" d="M40.31 46.80L32.00 51.60L32.00 42.00L40.31 37.20Z"/><path class="sc-block-z" d="M23.69 46.80L32.00 51.60L32.00 42.00L23.69 37.20Z"/><path class="sc-block-top" d="M32.00 32.40L40.31 37.20L32.00 42.00L23.69 37.20Z"/><path class="sc-block-x" d="M40.31 37.20L32.00 42.00L32.00 32.40L40.31 27.60Z"/><path class="sc-block-z" d="M23.69 37.20L32.00 42.00L32.00 32.40L23.69 27.60Z"/><path class="sc-block-top" d="M32.00 22.80L40.31 27.60L32.00 32.40L23.69 27.60Z"/><path class="sc-block-x" d="M48.63 51.60L40.31 56.40L40.31 46.80L48.63 42.00Z"/><path class="sc-block-z" d="M32.00 51.60L40.31 56.40L40.31 46.80L32.00 42.00Z"/><path class="sc-block-top" d="M40.31 37.20L48.63 42.00L40.31 46.80L32.00 42.00Z"/></svg>
+        <div class="brand-text">
+          <span class="wordmark">ShadowCraft</span>
+          <span class="tagline">Build in three dimensions. Solve in two.</span>
         </div>
+      </header>
 
-        <button class="primary continue" id="continue-button">
-          <span class="continue-label">Continue</span>
-          <span class="continue-sub" id="continue-sub">Level 1 · First Light</span>
+      <nav class="home-nav" id="home-nav" aria-label="Main menu">
+        <button class="primary-action" id="continue-button">
+          <span class="action-text">
+            <span class="action-label" id="continue-label">Continue playing</span>
+            <span class="action-sub" id="continue-sub">Level 1 · First Light</span>
+          </span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         </button>
 
-        <div class="menu-grid">
-          <button class="menu-card" id="open-campaign">
-            <span class="card-kicker">Campaign</span>
-            <span class="card-figure" id="campaign-figure">0<small>/30</small></span>
-            <span class="card-sub" id="campaign-sub">30 levels · 6 chapters</span>
-            <span class="bar"><i id="campaign-bar"></i></span>
-          </button>
-          <button class="menu-card" id="open-daily">
-            <span class="card-kicker">Daily</span>
-            <span class="card-figure" id="daily-figure">#—</span>
-            <span class="card-sub" id="daily-sub">New every day</span>
-            <span class="bar"><i id="daily-bar"></i></span>
-          </button>
-        </div>
-      </div>
+        <button class="menu-row" id="open-campaign">
+          <span class="row-body">
+            <span class="row-title">Campaign</span>
+            <span class="row-sub" id="campaign-progress">30 levels in 6 chapters</span>
+            <span class="progress" aria-hidden="true"><i id="campaign-bar"></i></span>
+          </span>
+          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+
+        <button class="menu-row daily-row" id="open-daily">
+          <span class="row-mark" aria-hidden="true"></span>
+          <span class="row-body">
+            <span class="row-title">Today’s puzzle</span>
+            <span class="row-sub" id="daily-status">#342 · Ready to play</span>
+          </span>
+          <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+      </nav>
     </section>
 
     <!-- ===================================================== Level select -->
@@ -137,27 +143,36 @@
     </section>
 
     <!-- ========================================================== Daily -->
-    <section class="screen" id="daily-screen" hidden>
-      <div class="panel daily-panel">
-        <div class="panel-head">
-          <button class="icon-button" id="daily-back" aria-label="Back">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-          </button>
-          <div class="head-titles">
-            <span class="eyebrow">Daily challenge</span>
-            <h2 id="daily-title">ShadowCraft #—</h2>
-          </div>
+    <section class="screen daily" id="daily-screen" hidden>
+      <header class="daily-head" id="daily-head">
+        <button class="back-link" id="daily-back" aria-label="Back to menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+        </button>
+        <div class="daily-heading">
+          <h2>Today’s puzzle</h2>
+          <p><span id="daily-title">#342</span> · <span id="daily-date"></span></p>
         </div>
-        <p class="daily-meta" id="daily-meta"></p>
-        <div class="stat-grid">
-          <div><span class="value" id="daily-streak">0</span><span class="label">Streak</span></div>
-          <div><span class="value" id="daily-longest">0</span><span class="label">Best streak</span></div>
-          <div><span class="value" id="daily-today">—</span><span class="label">Today</span></div>
+      </header>
+
+      <div class="daily-sheet" id="daily-sheet">
+        <dl class="daily-stats">
+          <div><dt>Streak</dt><dd id="daily-streak">0</dd></div>
+          <div><dt>Best streak</dt><dd id="daily-longest">0</dd></div>
+          <div><dt>Today</dt><dd id="daily-today">Not played</dd></div>
+        </dl>
+        <button class="primary-action" id="daily-play">
+          <span class="action-text">
+            <span class="action-label" id="daily-play-label">Play today’s puzzle</span>
+            <span class="action-sub" id="daily-meta"></span>
+          </span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </button>
+        <div class="board-head">
+          <h3>Leaderboard</h3>
+          <span id="daily-board-count"></span>
         </div>
-        <button class="primary wide" id="daily-play">Play today’s puzzle</button>
-        <h3 class="section-title">Leaderboard</h3>
-        <ol class="leaderboard" id="daily-board"></ol>
-        <p class="status" id="daily-board-status"></p>
+        <ol class="board" id="daily-board"></ol>
+        <p class="board-status" id="daily-board-status"></p>
       </div>
     </section>
 

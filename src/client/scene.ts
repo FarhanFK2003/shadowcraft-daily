@@ -3,14 +3,14 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { voxelKey, type Evaluation, type GridSize, type Voxel, type WallStatus } from '../shared/voxel';
 
 const COLORS = {
-  background: 0xf1efea,
+  background: 0xf0efeb,
   floor: 0xebe8e2,
   wall: 0xf7f6f2,
   slab: 0xdedad2,
   gridLine: 0x2a2c30,
   concrete: [0x9a9894, 0x8f8d89, 0xa3a19c],
   graphite: 0x66696e,
-  amber: 0xe0892b,
+  amber: 0xd99538,
 } as const;
 
 const CELL_PX = 64;
@@ -322,12 +322,12 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     const target = new Set([...status.matched, ...status.missing]);
     for (const key of status.missing) {
       const [x, y] = cell(key);
-      ctx.fillStyle = 'rgba(224, 137, 43, 0.14)';
+      ctx.fillStyle = 'rgba(217, 149, 56, 0.16)';
       ctx.fillRect(x, y, px, px);
     }
     for (const key of status.matched) {
       const [x, y] = cell(key);
-      ctx.fillStyle = 'rgba(224, 137, 43, 0.30)';
+      ctx.fillStyle = 'rgba(217, 149, 56, 0.34)';
       ctx.fillRect(x, y, px, px);
     }
     // Extra shadow: hatched in muted red.
@@ -338,7 +338,7 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
       for (let i = -px; i < px; i += 14) line(ctx, x + Math.max(0, i), y + Math.max(0, -i), x + Math.min(px, px + i), y + Math.min(px, px - i));
     }
     // Target outline: edges between target and non-target cells.
-    ctx.strokeStyle = 'rgba(224, 137, 43, 1)';
+    ctx.strokeStyle = 'rgba(217, 149, 56, 1)';
     ctx.lineWidth = 5;
     for (const key of target) {
       const [a = 0, y = 0] = key.split(',').map(Number);
@@ -463,8 +463,11 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     const up = new THREE.Vector3(0, 1, 0);
     let maxX = 0;
     let maxY = 0;
-    for (let i = 0; i < 24; i++) {
-      const dir = directionFor((i / 24) * Math.PI * 2, orbit.elevation);
+    // A fixed view (menu preview) fits its own angle tightly; anything the
+    // player can orbit fits the worst case over all angles so zoom stays put.
+    const azimuths = region && !autoRotate ? [orbit.azimuth] : Array.from({ length: 24 }, (_, i) => (i / 24) * Math.PI * 2);
+    for (const azimuth of azimuths) {
+      const dir = directionFor(azimuth, orbit.elevation);
       const right = new THREE.Vector3().crossVectors(up, dir).normalize();
       const viewUp = new THREE.Vector3().crossVectors(dir, right);
       for (const cx of [-WALL_THICKNESS, w]) {
@@ -478,13 +481,28 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
       }
     }
     const aspect = viewWidth / viewHeight;
-    // Leave room for the HUD (top bar and bottom toolbar).
-    const halfH = Math.max(maxY * 1.42, (maxX * 1.12) / aspect);
-    const shift = halfH * 0.06;
-    camera.left = -halfH * aspect;
-    camera.right = halfH * aspect;
-    camera.top = halfH - shift;
-    camera.bottom = -halfH - shift;
+    if (region) {
+      // Fit the room into a screen region (CSS px) and centre it there.
+      const rw = Math.max(40, region.right - region.left);
+      const rh = Math.max(40, region.bottom - region.top);
+      const margin = 1.05;
+      const halfH = Math.max((maxY * margin * viewHeight) / rh, (maxX * margin * viewWidth) / (rw * aspect));
+      const halfW = halfH * aspect;
+      const cx = (region.left + region.right) / viewWidth - 1;
+      const cy = 1 - (region.top + region.bottom) / viewHeight;
+      camera.left = -halfW * (1 + cx);
+      camera.right = halfW * (1 - cx);
+      camera.top = halfH * (1 - cy);
+      camera.bottom = -halfH * (1 + cy);
+    } else {
+      // Gameplay: leave room for the HUD (top bar and bottom dock).
+      const halfH = Math.max(maxY * 1.42, (maxX * 1.12) / aspect);
+      const shift = halfH * 0.06;
+      camera.left = -halfH * aspect;
+      camera.right = halfH * aspect;
+      camera.top = halfH - shift;
+      camera.bottom = -halfH - shift;
+    }
     camera.updateProjectionMatrix();
     fittedElevation = orbit.elevation;
   }
@@ -537,6 +555,26 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     orbit.targetElevation = DEFAULT_ELEVATION;
   }
 
+  /** x/y: fraction of the viewport to move the structure (right/up); zoom > 1 shrinks it. */
+  /** Screen area (CSS px) the room should fill; null = gameplay framing. */
+  type Region = { left: number; top: number; right: number; bottom: number };
+  let region: Region | null = null;
+
+  function setFraming(next: Region | null): void {
+    const same =
+      next === region ||
+      (next !== null &&
+        region !== null &&
+        next.left === region.left &&
+        next.top === region.top &&
+        next.right === region.right &&
+        next.bottom === region.bottom);
+    if (same) return;
+    region = next ? { ...next } : null;
+    fittedElevation = Number.NaN;
+    updateCamera();
+  }
+
   /** Jumps straight to the default isometric view (used when a puzzle loads). */
   function snapView(): void {
     orbit.azimuth = DEFAULT_AZIMUTH;
@@ -555,7 +593,10 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
   let autoRotate = false;
 
   function setAutoRotate(enabled: boolean): void {
+    if (autoRotate === enabled) return;
     autoRotate = enabled;
+    fittedElevation = Number.NaN;
+    updateCamera();
   }
 
   function stepOrbit(): void {
@@ -623,6 +664,7 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     rotateStep,
     resetView,
     snapView,
+    setFraming,
     isDefaultView,
   };
 }

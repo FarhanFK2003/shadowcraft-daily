@@ -41,62 +41,10 @@ body {
   text-align: center;
 }
 
-/* Two projection walls catching the shadow of one block. */
-.emblem {
-  position: relative;
-  width: 112px;
-  height: 84px;
-  margin-bottom: 8px;
-}
 
-.wall {
-  position: absolute;
-  top: 0;
-  width: 56px;
-  height: 64px;
-  background: #f8f7f3;
-  border: 1px solid var(--line);
-}
 
-.wall-left {
-  left: 0;
-  transform: skewY(26deg);
-  transform-origin: top right;
-}
 
-.wall-right {
-  right: 0;
-  transform: skewY(-26deg);
-  transform-origin: top left;
-}
 
-.wall i {
-  position: absolute;
-  bottom: 8px;
-  width: 22px;
-  height: 22px;
-  background: rgba(224, 137, 43, 0.18);
-  border: 2px solid var(--amber);
-}
-
-.wall-left i {
-  right: 10px;
-}
-
-.wall-right i {
-  left: 10px;
-}
-
-.block {
-  position: absolute;
-  left: 42px;
-  top: 46px;
-  width: 28px;
-  height: 28px;
-  background: var(--graphite);
-  border-radius: 3px;
-  box-shadow: 0 6px 14px rgba(31, 33, 36, 0.18);
-}
 
 .eyebrow {
   font-size: 0.7rem;
@@ -107,10 +55,11 @@ body {
 }
 
 .title {
-  font-size: clamp(2rem, 8vw, 2.9rem);
+  font-size: clamp(1.1rem, 4.6vw, 1.5rem);
   font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  line-height: 1.1;
 }
 
 .tagline {
@@ -123,7 +72,7 @@ body {
   min-height: 48px;
   padding: 0 30px;
   border: none;
-  border-radius: 12px;
+  border-radius: 6px;
   background: var(--ink);
   color: #fff;
   font: inherit;
@@ -161,12 +110,69 @@ body {
     gap: 5px;
   }
 
-  .emblem {
-    transform: scale(0.8);
-    margin: -8px 0 -4px;
+  .splash .logo.logo {
+    width: 60px;
+    height: 60px;
+    margin-bottom: 0;
   }
+}
 
-  .hint {
-    display: none;
-  }
+/* ShadowCraft mark: voxels in a two-wall corner, each wall holding its projection. */
+.logo {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.sc-wall-back {
+  fill: #e4dfd4;
+}
+
+.sc-wall-left {
+  fill: #d6d0c3;
+}
+
+.sc-floor {
+  fill: #f7f5f0;
+}
+
+.sc-wall-back,
+.sc-wall-left,
+.sc-floor {
+  stroke: #c9c2b3;
+  stroke-width: 0.5;
+  stroke-linejoin: round;
+}
+
+.sc-shadow {
+  fill: #e8b871;
+  stroke: #d99538;
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+}
+
+.sc-block-top {
+  fill: #74767a;
+}
+
+.sc-block-x {
+  fill: #4a4c50;
+}
+
+.sc-block-z {
+  fill: #2f3134;
+}
+
+.sc-block-top,
+.sc-block-x,
+.sc-block-z {
+  stroke: #202124;
+  stroke-width: 0.35;
+  stroke-linejoin: round;
+}
+
+.splash .logo {
+  width: 84px;
+  height: 84px;
+  margin-bottom: 4px;
 }

@@ -50,18 +50,25 @@ const el = {
   wallBackBar: requireElement('wall-back-bar', HTMLElement),
   continueButton: requireElement('continue-button', HTMLButtonElement),
   continueSub: requireElement('continue-sub', HTMLSpanElement),
-  campaignFigure: requireElement('campaign-figure', HTMLSpanElement),
-  campaignBar: requireElement('campaign-bar', HTMLElement),
-  dailyFigure: requireElement('daily-figure', HTMLSpanElement),
-  dailyBar: requireElement('daily-bar', HTMLElement),
   dailyScreen: requireElement('daily-screen', HTMLElement),
   dailyBack: requireElement('daily-back', HTMLButtonElement),
-  dailyTitle: requireElement('daily-title', HTMLHeadingElement),
-  dailyMeta: requireElement('daily-meta', HTMLParagraphElement),
-  dailyStreak: requireElement('daily-streak', HTMLSpanElement),
-  dailyLongest: requireElement('daily-longest', HTMLSpanElement),
-  dailyToday: requireElement('daily-today', HTMLSpanElement),
+  dailyTitle: requireElement('daily-title', HTMLSpanElement),
+  dailyDate: requireElement('daily-date', HTMLSpanElement),
+  dailyBoardCount: requireElement('daily-board-count', HTMLSpanElement),
+  continueLabel: requireElement('continue-label', HTMLSpanElement),
+  campaignProgress: requireElement('campaign-progress', HTMLSpanElement),
+  campaignBar: requireElement('campaign-bar', HTMLElement),
+  homeHead: requireElement('home-head', HTMLElement),
+  homeNav: requireElement('home-nav', HTMLElement),
+  dailyHead: requireElement('daily-head', HTMLElement),
+  dailySheet: requireElement('daily-sheet', HTMLDivElement),
+  dailyStatus: requireElement('daily-status', HTMLSpanElement),
+  dailyMeta: requireElement('daily-meta', HTMLSpanElement),
+  dailyStreak: requireElement('daily-streak', HTMLElement),
+  dailyLongest: requireElement('daily-longest', HTMLElement),
+  dailyToday: requireElement('daily-today', HTMLElement),
   dailyPlay: requireElement('daily-play', HTMLButtonElement),
+  dailyPlayLabel: requireElement('daily-play-label', HTMLSpanElement),
   dailyBoard: requireElement('daily-board', HTMLOListElement),
   dailyBoardStatus: requireElement('daily-board-status', HTMLParagraphElement),
   tip: requireElement('tip', HTMLParagraphElement),
@@ -77,8 +84,6 @@ const el = {
   levels: requireElement('levels-screen', HTMLElement),
   openCampaign: requireElement('open-campaign', HTMLButtonElement),
   openDaily: requireElement('open-daily', HTMLButtonElement),
-  campaignSub: requireElement('campaign-sub', HTMLSpanElement),
-  dailySub: requireElement('daily-sub', HTMLSpanElement),
   levelsBack: requireElement('levels-back', HTMLButtonElement),
   chapters: requireElement('chapters', HTMLDivElement),
   totalStars: requireElement('total-stars', HTMLSpanElement),
@@ -137,7 +142,11 @@ function currentVoxels(): Voxel[] {
   return [...voxels.values()];
 }
 
+/** Which non-game structure is on screen behind the menus. */
+let backdrop: 'showcase' | 'daily' | null = null;
+
 function startSession(next: Session, fixedStart = true): void {
+  backdrop = null;
   // Soft fade between puzzles.
   el.canvas.classList.remove('enter');
   void el.canvas.offsetWidth;
@@ -437,16 +446,64 @@ function showScreen(name: ScreenName): void {
   el.dailyScreen.hidden = name !== 'daily';
   el.complete.hidden = true;
   // Menus slowly turn the scene; gameplay returns to the default view.
-  view.setAutoRotate(name !== 'play');
+  // Only the home showcase turns; the daily preview holds the isometric view.
+  view.setAutoRotate(name === 'home' || name === 'levels');
+  if (name === 'daily') view.snapView();
   if (name === 'play') {
     view.snapView();
     updateViewButton();
   } else {
     view.showGhost(null, false);
   }
-  if (name === 'home') renderHome();
+  if (name === 'home') {
+    if (!hasLevelInProgress() && !hasDailyInProgress()) showShowcase();
+    renderHome();
+  }
   if (name === 'levels') renderLevels();
   if (name === 'daily') renderDaily();
+  applyFraming();
+  // Re-fit once layout has settled (fonts, Reddit's frame sizing).
+  requestAnimationFrame(applyFraming);
+}
+
+/**
+ * Fits the 3D room into the free space each screen leaves: between the
+ * header and the menu on phones, beside the text column on wider screens.
+ */
+function applyFraming(): void {
+  const screen = document.body.dataset.screen;
+  // Measure against the canvas, not the window: inside Reddit's frame the two can differ.
+  const canvas = el.canvas.getBoundingClientRect();
+  const W = canvas.width;
+  const H = canvas.height;
+  const rel = (r: DOMRect) => ({
+    left: r.left - canvas.left,
+    right: r.right - canvas.left,
+    top: r.top - canvas.top,
+    bottom: r.bottom - canvas.top,
+  });
+  const wide = W >= 760;
+  if (screen === 'play') {
+    view.setFraming(null);
+  } else if (screen === 'daily') {
+    const head = rel(el.dailyHead.getBoundingClientRect());
+    const sheet = rel(el.dailySheet.getBoundingClientRect());
+    view.setFraming(
+      wide
+        ? { left: 24, top: head.bottom + 16, right: sheet.left - 24, bottom: H - 24 }
+        : { left: head.left, top: head.bottom + 8, right: head.right, bottom: sheet.top - 8 }
+    );
+  } else if (screen === 'home') {
+    const head = rel(el.homeHead.getBoundingClientRect());
+    const nav = rel(el.homeNav.getBoundingClientRect());
+    view.setFraming(
+      wide
+        ? { left: nav.right + 40, top: 32, right: W - 32, bottom: H - 32 }
+        : { left: nav.left, top: head.bottom + 16, right: nav.right, bottom: nav.top - 16 }
+    );
+  } else {
+    view.setFraming({ left: 16, top: 16, right: W - 16, bottom: H - 16 });
+  }
 }
 
 const STAR_PATH = 'M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6z';
@@ -482,31 +539,53 @@ function hasLevelInProgress(): boolean {
   return session?.level !== null && session?.level !== undefined && !solved && moves > 0;
 }
 
+function formatDate(dateKey: string): string {
+  return new Date(`${dateKey}T00:00:00Z`).toLocaleDateString('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  });
+}
+
+function hasDailyInProgress(): boolean {
+  return session?.dailyDate === dailyDate && !solved && moves > 0;
+}
+
 function renderHome(): void {
   const done = Object.keys(progress).length;
   const stars = totalStars(progress);
-  const total = document.createElement('small');
-  total.textContent = `/${LEVELS.length}`;
-  el.campaignFigure.replaceChildren(String(done), total);
-  el.campaignSub.textContent = done
-    ? `${stars} of ${LEVELS.length * 3} stars`
-    : `${LEVELS.length} levels · ${CHAPTERS.length} chapters`;
-  el.campaignBar.style.width = `${(done / LEVELS.length) * 100}%`;
-
+  const complete = done >= LEVELS.length;
   const resume = hasLevelInProgress() ? (session?.level ?? null) : null;
   const next = resume ?? LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
-  if (next) el.continueSub.textContent = `Level ${next.id} · ${next.title}${resume ? ' · in progress' : ''}`;
+
+  if (complete && !resume) {
+    el.continueLabel.textContent = 'Replay a level';
+    el.continueSub.textContent = `All ${LEVELS.length} levels completed`;
+  } else {
+    el.continueLabel.textContent = done || resume ? 'Continue playing' : 'Start playing';
+    el.continueSub.textContent = next ? `Level ${next.id} · ${next.title}${resume ? ' · in progress' : ''}` : '';
+  }
+  el.campaignProgress.textContent = done
+    ? `${done} of ${LEVELS.length} levels completed · ${stars} star${stars === 1 ? '' : 's'}`
+    : `${LEVELS.length} levels in ${CHAPTERS.length} chapters`;
+  el.campaignBar.style.width = `${(done / LEVELS.length) * 100}%`;
   renderDailyCard();
 }
 
 function renderDailyCard(): void {
-  el.dailyFigure.textContent = `#${puzzleNumber(dailyDate)}`;
-  el.dailySub.textContent = dailyResult
-    ? `Solved in ${dailyResult.moves} moves${streak.current ? ` · ${streak.current}-day streak` : ''}`
-    : streak.current
-      ? `${streak.current}-day streak`
-      : 'New every day';
-  el.dailyBar.style.width = dailyResult ? '100%' : '0%';
+  const number = `#${puzzleNumber(dailyDate)}`;
+  el.dailyStatus.textContent = dailyResult
+    ? `${number} · Solved in ${dailyResult.moves} moves`
+    : `${number} · Ready to play`;
+  el.openDaily.classList.toggle('solved', dailyResult !== null);
+}
+
+function showDailyPreview(): void {
+  if (hasDailyInProgress() || backdrop === 'daily') return;
+  const { puzzle, par } = generateDailyPuzzle(dailyDate);
+  startSession({ puzzle, par, level: null, dailyDate: null });
+  backdrop = 'daily';
 }
 
 function renderLevels(): void {
@@ -555,16 +634,22 @@ function renderLevels(): void {
 
 function renderDaily(): void {
   const { puzzle, par } = generateDailyPuzzle(dailyDate);
-  const strays = puzzle.start.length;
-  el.dailyTitle.textContent = `ShadowCraft #${puzzleNumber(dailyDate)}`;
-  el.dailyMeta.textContent =
-    `${puzzle.size.w}×${puzzle.size.d} grid · ${puzzle.size.h} layers · par ${par}` +
-    (strays ? ` · ${strays} stray block${strays === 1 ? '' : 's'}` : '');
+  el.dailyTitle.textContent = `#${puzzleNumber(dailyDate)}`;
+  el.dailyDate.textContent = formatDate(dailyDate);
   el.dailyStreak.textContent = String(streak.current);
   el.dailyLongest.textContent = String(streak.longest);
-  el.dailyToday.textContent = dailyResult ? `${dailyResult.moves} mv` : '—';
-  el.dailyPlay.textContent = dailyResult ? 'Play again' : 'Play today’s puzzle';
-  void loadLeaderboard(el.dailyBoard, el.dailyBoardStatus);
+  el.dailyToday.textContent = dailyResult
+    ? `${dailyResult.moves} moves · ${formatTime(dailyResult.timeMs)}`
+    : 'Not played';
+  el.dailyPlayLabel.textContent = hasDailyInProgress()
+    ? 'Resume today’s puzzle'
+    : dailyResult
+      ? 'Play again'
+      : 'Play today’s puzzle';
+  el.dailyMeta.textContent = `Par ${par} · ${puzzle.size.w}×${puzzle.size.d} grid · ${puzzle.size.h} layers`;
+  showDailyPreview();
+  // The sheet grows once the leaderboard arrives; re-fit the preview then.
+  void loadLeaderboard(el.dailyBoard, el.dailyBoardStatus, el.dailyBoardCount).then(applyFraming);
 }
 
 function openSheet(eyebrow: string, title: string, stars: number | null, detail: string): void {
@@ -608,7 +693,12 @@ function leaderboardRow(rank: number, name: string, rowMoves: number, timeSec: n
   return item;
 }
 
-function renderLeaderboard(board: LeaderboardResponse, list: HTMLOListElement, status: HTMLElement): void {
+function renderLeaderboard(
+  board: LeaderboardResponse,
+  list: HTMLOListElement,
+  status: HTMLElement,
+  count: HTMLElement | null
+): void {
   list.replaceChildren(
     ...board.entries.map((e) => leaderboardRow(e.rank, e.username, e.moves, e.timeSec, e.username === username))
   );
@@ -616,12 +706,12 @@ function renderLeaderboard(board: LeaderboardResponse, list: HTMLOListElement, s
   if (player && !board.entries.some((e) => e.username === player.username)) {
     list.append(leaderboardRow(player.rank, player.username, player.moves, player.timeSec, true));
   }
-  status.textContent = board.total
-    ? `${board.total} solver${board.total === 1 ? '' : 's'} · ranked by moves, then time`
-    : 'No solves yet.';
+  const players = `${board.total} player${board.total === 1 ? '' : 's'}`;
+  if (count) count.textContent = board.total ? players : '';
+  status.textContent = board.total ? (count ? '' : players) : 'No solves yet.';
 }
 
-async function loadLeaderboard(list: HTMLOListElement, status: HTMLElement): Promise<void> {
+async function loadLeaderboard(list: HTMLOListElement, status: HTMLElement, count: HTMLElement | null = null): Promise<void> {
   if (!online) {
     list.replaceChildren();
     status.textContent = 'Offline. Leaderboard unavailable.';
@@ -629,7 +719,7 @@ async function loadLeaderboard(list: HTMLOListElement, status: HTMLElement): Pro
   }
   status.textContent = 'Loading…';
   try {
-    renderLeaderboard(await fetchLeaderboard(dailyDate), list, status);
+    renderLeaderboard(await fetchLeaderboard(dailyDate), list, status, count);
   } catch (error) {
     status.textContent = `Couldn’t load leaderboard: ${errorText(error)}`;
   }
@@ -718,10 +808,14 @@ el.openCampaign.addEventListener('click', () => showScreen('levels'));
 el.levelsBack.addEventListener('click', () => showScreen('home'));
 el.openDaily.addEventListener('click', () => showScreen('daily'));
 el.dailyBack.addEventListener('click', () => showScreen('home'));
-el.dailyPlay.addEventListener('click', startDaily);
+el.dailyPlay.addEventListener('click', () => (hasDailyInProgress() ? showScreen('play') : startDaily()));
 el.continueButton.addEventListener('click', () => {
   if (hasLevelInProgress()) {
     showScreen('play');
+    return;
+  }
+  if (Object.keys(progress).length >= LEVELS.length) {
+    showScreen('levels');
     return;
   }
   const next = LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
@@ -754,6 +848,7 @@ async function loadServerState(): Promise<void> {
 
 /** Menu backdrop: a finished structure, slowly turning. */
 function showShowcase(): void {
+  if (backdrop === 'showcase') return;
   const level = LEVELS.find((l) => l.title === 'Penrose Steps') ?? LEVELS[0];
   if (!level) return;
   let blocks = level.puzzle.start.map((b) => ({ ...b }));
@@ -761,11 +856,15 @@ function showShowcase(): void {
     blocks = move.type === 'add' ? [...blocks, move.voxel] : blocks.filter((b) => voxelKey(b) !== voxelKey(move.voxel));
   }
   startSession({ puzzle: { ...level.puzzle, start: blocks }, par: level.par, level: null, dailyDate: null }, false);
+  backdrop = 'showcase';
 }
 
-showShowcase();
 showScreen('home');
 void loadServerState();
 
-new ResizeObserver(() => view.resize()).observe(el.canvas);
+new ResizeObserver(() => {
+  view.resize();
+  applyFraming();
+}).observe(el.canvas);
+window.addEventListener('resize', () => requestAnimationFrame(applyFraming));
 view.renderer.setAnimationLoop((time: number) => view.render(time));
