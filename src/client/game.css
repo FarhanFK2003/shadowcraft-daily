@@ -49,6 +49,18 @@ button {
   touch-action: none;
 }
 
+#scene.orbiting {
+  cursor: grabbing;
+}
+
+.view-controls {
+  right: 14px;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 #scene.enter {
   animation: fade 0.45s ease;
 }

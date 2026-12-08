@@ -74,6 +74,9 @@ const el = {
   statStreak: requireElement('stat-streak', HTMLSpanElement),
   leaderboard: requireElement('leaderboard', HTMLOListElement),
   openLeaderboard: requireElement('open-leaderboard', HTMLButtonElement),
+  rotateLeft: requireElement('rotate-left', HTMLButtonElement),
+  rotateRight: requireElement('rotate-right', HTMLButtonElement),
+  resetView: requireElement('reset-view', HTMLButtonElement),
 };
 
 const view = createShadowScene(el.canvas);
@@ -126,6 +129,8 @@ function startSession(next: Session): void {
   setLayer(0);
   setTool('build');
   el.par.textContent = String(next.par);
+  view.resetView();
+  updateViewButton();
   refresh();
 }
 
@@ -268,6 +273,9 @@ window.addEventListener('keydown', (event) => {
   if (document.body.dataset.screen !== 'play') return;
   if (event.key === 'b' || event.key === 'B') setTool('build');
   else if (event.key === 'e' || event.key === 'E') setTool('erase');
+  else if (event.key === 'ArrowLeft') el.rotateLeft.click();
+  else if (event.key === 'ArrowRight') el.rotateRight.click();
+  else if (event.key === 'v' || event.key === 'V') el.resetView.click();
   else if (event.key === 'ArrowUp') setLayer(layer + 1);
   else if (event.key === 'ArrowDown') setLayer(layer - 1);
   else if ((event.key === 'z' || event.key === 'Z') && (event.ctrlKey || event.metaKey)) undo();
@@ -277,26 +285,76 @@ window.addEventListener('keydown', (event) => {
 // Pointer input: tap to act, hover to preview
 // ---------------------------------------------------------------------------
 
-const TAP_TOLERANCE_PX = 10;
-let pointerStart: { id: number; x: number; y: number } | null = null;
+// A press is either a tap (place/erase) or a drag (orbit the camera), never
+// both: once the pointer travels past the tolerance it can no longer act.
+const TAP_TOLERANCE_PX = 8;
+const ORBIT_SPEED = 0.009;
+type Press = { id: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean };
+let press: Press | null = null;
+let extraPointers = 0;
 
 el.canvas.addEventListener('pointerdown', (event) => {
-  if (!event.isPrimary) return;
-  pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  if (!event.isPrimary) {
+    // Second finger: treat as a gesture, never a tap.
+    extraPointers++;
+    if (press) press.dragging = true;
+    return;
+  }
+  press = { id: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, dragging: false };
+  el.canvas.setPointerCapture(event.pointerId);
 });
 
-el.canvas.addEventListener('pointerup', (event) => {
-  if (!pointerStart || event.pointerId !== pointerStart.id) return;
-  const moved = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y);
-  pointerStart = null;
-  if (moved > TAP_TOLERANCE_PX || document.body.dataset.screen !== 'play') return;
+el.canvas.addEventListener('pointermove', (event) => {
+  if (press && event.pointerId === press.id) {
+    if (!press.dragging && Math.hypot(event.clientX - press.startX, event.clientY - press.startY) > TAP_TOLERANCE_PX) {
+      press.dragging = true;
+      view.showGhost(null, false);
+      el.canvas.classList.add('orbiting');
+    }
+    if (press.dragging && extraPointers === 0) {
+      view.orbitBy(-(event.clientX - press.lastX) * ORBIT_SPEED, (event.clientY - press.lastY) * ORBIT_SPEED * 0.7);
+      updateViewButton();
+    }
+    press.lastX = event.clientX;
+    press.lastY = event.clientY;
+    return;
+  }
+  if (!press && event.pointerType === 'mouse') preview(event.clientX, event.clientY);
+});
+
+function endPress(event: PointerEvent): void {
+  if (!event.isPrimary) {
+    extraPointers = Math.max(0, extraPointers - 1);
+    return;
+  }
+  if (!press || event.pointerId !== press.id) return;
+  const wasTap = !press.dragging && event.type === 'pointerup';
+  press = null;
+  el.canvas.classList.remove('orbiting');
+  if (!wasTap || document.body.dataset.screen !== 'play') return;
   const action = actionAt(event.clientX, event.clientY);
   if (action) perform(action);
   if (event.pointerType === 'mouse') preview(event.clientX, event.clientY);
-});
+}
 
-el.canvas.addEventListener('pointercancel', () => {
-  pointerStart = null;
+el.canvas.addEventListener('pointerup', endPress);
+el.canvas.addEventListener('pointercancel', endPress);
+
+function updateViewButton(): void {
+  el.resetView.disabled = view.isDefaultView();
+}
+
+el.rotateLeft.addEventListener('click', () => {
+  view.rotateStep(-1);
+  updateViewButton();
+});
+el.rotateRight.addEventListener('click', () => {
+  view.rotateStep(1);
+  updateViewButton();
+});
+el.resetView.addEventListener('click', () => {
+  view.resetView();
+  updateViewButton();
 });
 
 function preview(clientX: number, clientY: number): void {
@@ -309,9 +367,6 @@ function preview(clientX: number, clientY: number): void {
   el.canvas.style.cursor = action ? 'pointer' : 'default';
 }
 
-el.canvas.addEventListener('pointermove', (event) => {
-  if (event.pointerType === 'mouse') preview(event.clientX, event.clientY);
-});
 el.canvas.addEventListener('pointerleave', () => view.showGhost(null, false));
 
 // ---------------------------------------------------------------------------

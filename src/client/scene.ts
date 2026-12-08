@@ -71,6 +71,10 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
   let size: GridSize = { w: 3, d: 3, h: 3 };
   let frontOverlay: WallOverlay | null = null;
   let sideOverlay: WallOverlay | null = null;
+  let backWallMaterial: THREE.MeshStandardMaterial | null = null;
+  let leftWallMaterial: THREE.MeshStandardMaterial | null = null;
+  let backOverlay: THREE.Mesh | null = null;
+  let sideOverlayMesh: THREE.Mesh | null = null;
 
   // Working layer: invisible pick plane + visible outline when raised.
   const layerPlane = new THREE.Mesh(
@@ -138,7 +142,13 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     texture.anisotropy = 4;
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(cols, rows),
-      new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+      new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      })
     );
     return { canvas: overlayCanvas, texture, mesh };
   }
@@ -164,7 +174,8 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     room = new THREE.Group();
     const { w, d, h } = size;
     const wallH = h + 0.6;
-    const wallMaterial = new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.95 });
+    backWallMaterial = new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.95, transparent: true });
+    leftWallMaterial = new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.95, transparent: true });
     const slabMaterial = new THREE.MeshStandardMaterial({ color: COLORS.slab, roughness: 0.95 });
 
     const floor = new THREE.Mesh(
@@ -174,11 +185,11 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     floor.position.set((w - WALL_THICKNESS) / 2, -0.1, (d - WALL_THICKNESS) / 2);
     floor.receiveShadow = true;
 
-    const back = new THREE.Mesh(new THREE.BoxGeometry(w + WALL_THICKNESS, wallH, WALL_THICKNESS), wallMaterial);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(w + WALL_THICKNESS, wallH, WALL_THICKNESS), backWallMaterial);
     back.position.set((w - WALL_THICKNESS) / 2, wallH / 2 - 0.2, -WALL_THICKNESS / 2);
     back.receiveShadow = true;
 
-    const left = new THREE.Mesh(new THREE.BoxGeometry(WALL_THICKNESS, wallH, d), wallMaterial);
+    const left = new THREE.Mesh(new THREE.BoxGeometry(WALL_THICKNESS, wallH, d), leftWallMaterial);
     left.position.set(-WALL_THICKNESS / 2, wallH / 2 - 0.2, d / 2);
     left.receiveShadow = true;
 
@@ -188,6 +199,8 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     frontOverlay.mesh.position.set(w / 2, h / 2, 0.004);
     sideOverlay = createOverlay(d, h);
     sideOverlay.mesh.rotation.y = Math.PI / 2;
+    backOverlay = frontOverlay.mesh;
+    sideOverlayMesh = sideOverlay.mesh;
     sideOverlay.mesh.position.set(0.004, h / 2, d / 2);
     room.add(frontOverlay.mesh, sideOverlay.mesh);
     scene.add(room);
@@ -405,41 +418,133 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
 
   // --- Camera ---------------------------------------------------------------
 
+  // Orbit state: azimuth around the vertical axis, elevation above the floor.
+  const DEFAULT_AZIMUTH = Math.PI / 4;
+  const DEFAULT_ELEVATION = Math.asin(VIEW_DIRECTION.y);
+  const MIN_ELEVATION = THREE.MathUtils.degToRad(12);
+  const MAX_ELEVATION = THREE.MathUtils.degToRad(72);
+  const orbit = {
+    azimuth: DEFAULT_AZIMUTH,
+    elevation: DEFAULT_ELEVATION,
+    targetAzimuth: DEFAULT_AZIMUTH,
+    targetElevation: DEFAULT_ELEVATION,
+  };
+  let fittedElevation = Number.NaN;
+  let viewWidth = 1;
+  let viewHeight = 1;
+
+  function directionFor(azimuth: number, elevation: number): THREE.Vector3 {
+    const c = Math.cos(elevation);
+    return new THREE.Vector3(c * Math.sin(azimuth), Math.sin(elevation), c * Math.cos(azimuth));
+  }
+
   function resize(): void {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     if (width === 0 || height === 0) return;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
+    viewWidth = width;
+    viewHeight = height;
+    fittedElevation = Number.NaN;
+    updateCamera();
+  }
 
+  /**
+   * Fits the room for the current elevation using the worst case over all
+   * azimuths, so the zoom stays steady while the player orbits horizontally.
+   */
+  function fitProjection(target: THREE.Vector3): void {
     const { w, d, h } = size;
-    const target = new THREE.Vector3(w / 2, h / 2 - 0.3, d / 2);
-    camera.position.copy(VIEW_DIRECTION).multiplyScalar(40).add(target);
-    camera.lookAt(target);
-    camera.updateMatrixWorld();
-
-    // Fit the room's bounding box in view space.
-    const inverse = camera.matrixWorldInverse;
+    const up = new THREE.Vector3(0, 1, 0);
     let maxX = 0;
     let maxY = 0;
-    for (const cx of [-WALL_THICKNESS, w]) {
-      for (const cy of [-0.2, h + 0.4]) {
-        for (const cz of [-WALL_THICKNESS, d]) {
-          const p = new THREE.Vector3(cx, cy, cz).applyMatrix4(inverse);
-          maxX = Math.max(maxX, Math.abs(p.x));
-          maxY = Math.max(maxY, Math.abs(p.y));
+    for (let i = 0; i < 24; i++) {
+      const dir = directionFor((i / 24) * Math.PI * 2, orbit.elevation);
+      const right = new THREE.Vector3().crossVectors(up, dir).normalize();
+      const viewUp = new THREE.Vector3().crossVectors(dir, right);
+      for (const cx of [-WALL_THICKNESS, w]) {
+        for (const cy of [-0.2, h + 0.4]) {
+          for (const cz of [-WALL_THICKNESS, d]) {
+            const p = new THREE.Vector3(cx, cy, cz).sub(target);
+            maxX = Math.max(maxX, Math.abs(p.dot(right)));
+            maxY = Math.max(maxY, Math.abs(p.dot(viewUp)));
+          }
         }
       }
     }
-    const aspect = width / height;
+    const aspect = viewWidth / viewHeight;
     // Leave room for the HUD (top bar and bottom toolbar).
-    const halfH = Math.max(maxY * 1.5, (maxX * 1.18) / aspect);
+    const halfH = Math.max(maxY * 1.42, (maxX * 1.12) / aspect);
     const shift = halfH * 0.06;
     camera.left = -halfH * aspect;
     camera.right = halfH * aspect;
     camera.top = halfH - shift;
     camera.bottom = -halfH - shift;
     camera.updateProjectionMatrix();
+    fittedElevation = orbit.elevation;
+  }
+
+  function updateCamera(): void {
+    const { w, d, h } = size;
+    const target = new THREE.Vector3(w / 2, h / 2 - 0.3, d / 2);
+    const dir = directionFor(orbit.azimuth, orbit.elevation);
+    camera.position.copy(dir).multiplyScalar(40).add(target);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    if (Math.abs(fittedElevation - orbit.elevation) > 0.002 || Number.isNaN(fittedElevation)) {
+      fitProjection(target);
+    }
+    // Fade a wall when the camera swings behind it, keeping its target readable.
+    fadeWall(backWallMaterial, backOverlay, dir.z);
+    fadeWall(leftWallMaterial, sideOverlayMesh, dir.x);
+  }
+
+  function fadeWall(material: THREE.MeshStandardMaterial | null, overlay: THREE.Mesh | null, facing: number): void {
+    const behind = facing < 0.08;
+    if (material) {
+      material.opacity = behind ? 0.14 : 1;
+      // A faded wall must not hide its own target overlay behind it.
+      material.depthWrite = !behind;
+    }
+    if (overlay) overlay.renderOrder = behind ? 2 : 0;
+  }
+
+  /** Immediate orbit (drag). Angles in radians. */
+  function orbitBy(deltaAzimuth: number, deltaElevation: number): void {
+    orbit.azimuth += deltaAzimuth;
+    orbit.elevation = THREE.MathUtils.clamp(orbit.elevation + deltaElevation, MIN_ELEVATION, MAX_ELEVATION);
+    orbit.targetAzimuth = orbit.azimuth;
+    orbit.targetElevation = orbit.elevation;
+    updateCamera();
+  }
+
+  /** Animated 45° step around the puzzle. */
+  function rotateStep(direction: 1 | -1): void {
+    orbit.targetAzimuth += (direction * Math.PI) / 4;
+  }
+
+  function resetView(): void {
+    // Return by the shortest way round to the default isometric angle.
+    const turns = Math.round((orbit.azimuth - DEFAULT_AZIMUTH) / (Math.PI * 2));
+    orbit.targetAzimuth = DEFAULT_AZIMUTH + turns * Math.PI * 2;
+    orbit.targetElevation = DEFAULT_ELEVATION;
+  }
+
+  function isDefaultView(): boolean {
+    const da = Math.abs(((orbit.targetAzimuth - DEFAULT_AZIMUTH) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2));
+    return Math.min(da, Math.PI * 2 - da) < 0.01 && Math.abs(orbit.targetElevation - DEFAULT_ELEVATION) < 0.01;
+  }
+
+  function stepOrbit(): void {
+    const da = orbit.targetAzimuth - orbit.azimuth;
+    const de = orbit.targetElevation - orbit.elevation;
+    if (Math.abs(da) < 1e-4 && Math.abs(de) < 1e-4) return;
+    orbit.azimuth += da * 0.18;
+    orbit.elevation += de * 0.18;
+    if (Math.abs(da) < 1e-3) orbit.azimuth = orbit.targetAzimuth;
+    if (Math.abs(de) < 1e-3) orbit.elevation = orbit.targetElevation;
+    updateCamera();
   }
 
   // --- Frame ----------------------------------------------------------------
@@ -450,6 +555,7 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
   }
 
   function render(now: number): void {
+    stepOrbit();
     for (let i = animations.length - 1; i >= 0; i--) {
       const anim = animations[i];
       if (!anim) continue;
@@ -489,5 +595,9 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     showHint,
     resize,
     render,
+    orbitBy,
+    rotateStep,
+    resetView,
+    isDefaultView,
   };
 }
