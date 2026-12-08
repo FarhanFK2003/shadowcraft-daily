@@ -12,26 +12,35 @@
   <body data-screen="home">
     <canvas id="scene"></canvas>
 
-    <!-- In-game HUD -->
+    <!-- ============================================================ HUD -->
     <header class="topbar hud">
       <button class="icon-button" id="menu-button" aria-label="Menu" title="Menu">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
       </button>
       <div class="title-block">
         <span class="eyebrow" id="level-eyebrow"></span>
         <h1 class="level-title" id="level-title"></h1>
       </div>
-      <div class="metrics">
-        <div class="metric"><span class="label">Moves</span><span class="value" id="moves">0</span></div>
-        <div class="metric"><span class="label">Par</span><span class="value" id="par">0</span></div>
-        <div class="metric" id="blocks-metric" hidden><span class="label">Blocks</span><span class="value" id="blocks">0</span></div>
-      </div>
+      <dl class="metrics">
+        <div class="metric"><dt class="label">Moves</dt><dd class="value" id="moves">0</dd></div>
+        <div class="metric"><dt class="label">Par</dt><dd class="value" id="par">0</dd></div>
+        <div class="metric" id="blocks-metric" hidden><dt class="label">Blocks</dt><dd class="value" id="blocks">0</dd></div>
+      </dl>
     </header>
 
-    <div class="match hud">
-      <div class="match-row"><span class="label">Match</span><span class="value" id="match-value">0%</span></div>
-      <div class="bar"><i id="match-bar"></i></div>
-    </div>
+    <aside class="walls hud" aria-label="Shadow match">
+      <div class="wall-row" id="wall-left">
+        <span class="wall-name">Left wall</span>
+        <span class="wall-count" id="wall-left-count">0/0</span>
+        <div class="bar"><i id="wall-left-bar"></i></div>
+      </div>
+      <div class="wall-row" id="wall-back">
+        <span class="wall-name">Back wall</span>
+        <span class="wall-count" id="wall-back-count">0/0</span>
+        <div class="bar"><i id="wall-back-bar"></i></div>
+      </div>
+      <div class="match-total"><span class="label">Match</span><span class="value" id="match-value">0%</span></div>
+    </aside>
 
     <p class="tip hud" id="tip"></p>
 
@@ -47,52 +56,73 @@
       </button>
     </div>
 
-    <footer class="toolbar hud">
-      <div class="segmented" role="group" aria-label="Tool">
-        <button id="tool-build" class="active" aria-pressed="true">Build</button>
-        <button id="tool-erase" aria-pressed="false">Erase</button>
+    <footer class="dock hud" aria-label="Tools">
+      <div class="dock-group tools" role="group" aria-label="Tool">
+        <button class="tool active" id="tool-build" aria-pressed="true" title="Build (B)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>
+          <span>Build</span>
+        </button>
+        <button class="tool" id="tool-erase" aria-pressed="false" title="Erase (E)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h12" /><path d="M4.5 14.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-8 8H7.3l-2.8-2.8a1.5 1.5 0 0 1 0-1.2z" /><path d="M9 10l5 5" /></svg>
+          <span>Erase</span>
+        </button>
       </div>
-      <div class="layer" role="group" aria-label="Build layer">
-        <button class="icon-button" id="layer-down" aria-label="Lower layer">
+      <div class="dock-group layer" role="group" aria-label="Build layer">
+        <button class="step" id="layer-down" aria-label="Lower layer">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
-        <span class="layer-label"><span class="label">Layer</span><span class="value" id="layer-value">1</span></span>
-        <button class="icon-button" id="layer-up" aria-label="Raise layer">
+        <span class="layer-readout"><span class="label">Layer</span><span class="value" id="layer-value">1</span></span>
+        <button class="step" id="layer-up" aria-label="Raise layer">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
         </button>
       </div>
-      <div class="actions">
-        <button class="icon-button" id="undo" aria-label="Undo" title="Undo">
+      <div class="dock-group actions">
+        <button class="step" id="undo" aria-label="Undo" title="Undo (Ctrl+Z)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
         </button>
-        <button class="icon-button" id="hint" aria-label="Hint" title="Hint">
+        <button class="step" id="hint" aria-label="Hint" title="Hint">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z" /></svg>
         </button>
-        <button class="icon-button" id="reset" aria-label="Reset" title="Reset">
+        <button class="step" id="reset" aria-label="Reset puzzle" title="Reset puzzle">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6" /><path d="M4 4v4h4" /></svg>
         </button>
       </div>
     </footer>
 
-    <!-- Home -->
-    <section class="screen" id="home-screen">
-      <div class="panel home-panel">
-        <span class="mark" aria-hidden="true"><i></i></span>
-        <h1 class="brand">ShadowCraft</h1>
-        <p class="tagline">Shape the shadow. Solve the puzzle.</p>
-        <button class="menu-card" id="open-campaign">
-          <span class="card-title">Campaign</span>
-          <span class="card-sub" id="campaign-sub">15 levels · 3 chapters</span>
+    <!-- =========================================================== Home -->
+    <section class="screen home" id="home-screen">
+      <div class="home-inner">
+        <div class="wordmark">
+          <span class="mark" aria-hidden="true"><i></i></span>
+          <div>
+            <h1 class="brand">ShadowCraft</h1>
+            <p class="tagline">Shape the shadow. Solve the puzzle.</p>
+          </div>
+        </div>
+
+        <button class="primary continue" id="continue-button">
+          <span class="continue-label">Continue</span>
+          <span class="continue-sub" id="continue-sub">Level 1 · First Light</span>
         </button>
-        <button class="menu-card" id="open-daily">
-          <span class="card-title">Daily Challenge</span>
-          <span class="card-sub" id="daily-sub">A new structure every day</span>
-        </button>
-        <button class="text-button" id="open-leaderboard">Today’s leaderboard</button>
+
+        <div class="menu-grid">
+          <button class="menu-card" id="open-campaign">
+            <span class="card-kicker">Campaign</span>
+            <span class="card-figure" id="campaign-figure">0<small>/30</small></span>
+            <span class="card-sub" id="campaign-sub">6 chapters</span>
+            <span class="bar"><i id="campaign-bar"></i></span>
+          </button>
+          <button class="menu-card" id="open-daily">
+            <span class="card-kicker">Daily</span>
+            <span class="card-figure" id="daily-figure">#—</span>
+            <span class="card-sub" id="daily-sub">A new structure every day</span>
+            <span class="bar"><i id="daily-bar"></i></span>
+          </button>
+        </div>
       </div>
     </section>
 
-    <!-- Level select -->
+    <!-- ===================================================== Level select -->
     <section class="screen" id="levels-screen" hidden>
       <div class="panel levels-panel">
         <div class="panel-head">
@@ -106,14 +136,39 @@
       </div>
     </section>
 
-    <!-- Completion / results -->
+    <!-- ========================================================== Daily -->
+    <section class="screen" id="daily-screen" hidden>
+      <div class="panel daily-panel">
+        <div class="panel-head">
+          <button class="icon-button" id="daily-back" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          </button>
+          <div class="head-titles">
+            <span class="eyebrow">Daily challenge</span>
+            <h2 id="daily-title">ShadowCraft #—</h2>
+          </div>
+        </div>
+        <p class="daily-meta" id="daily-meta"></p>
+        <div class="stat-grid">
+          <div><span class="value" id="daily-streak">0</span><span class="label">Streak</span></div>
+          <div><span class="value" id="daily-longest">0</span><span class="label">Best streak</span></div>
+          <div><span class="value" id="daily-today">—</span><span class="label">Today</span></div>
+        </div>
+        <button class="primary wide" id="daily-play">Play today’s puzzle</button>
+        <h3 class="section-title">Leaderboard</h3>
+        <ol class="leaderboard" id="daily-board"></ol>
+        <p class="status" id="daily-board-status"></p>
+      </div>
+    </section>
+
+    <!-- ===================================================== Completion -->
     <div class="sheet-backdrop" id="complete" hidden>
       <div class="sheet" role="dialog" aria-labelledby="complete-title">
         <span class="eyebrow" id="complete-eyebrow"></span>
         <h2 id="complete-title">Level complete</h2>
         <div class="stars" id="complete-stars"></div>
         <p class="complete-detail" id="complete-detail"></p>
-        <div class="result-stats" id="result-stats" hidden>
+        <div class="stat-grid" id="result-stats" hidden>
           <div><span class="value" id="stat-moves">0</span><span class="label">Moves</span></div>
           <div><span class="value" id="stat-time">0:00</span><span class="label">Time</span></div>
           <div><span class="value" id="stat-streak">0</span><span class="label">Streak</span></div>
@@ -121,7 +176,7 @@
         <ol class="leaderboard" id="leaderboard"></ol>
         <p class="status" id="complete-status" aria-live="polite"></p>
         <div class="sheet-actions">
-          <button class="secondary" id="complete-secondary">Levels</button>
+          <button class="secondary" id="complete-secondary">Replay</button>
           <button class="secondary" id="complete-retry" hidden>Retry</button>
           <button class="primary" id="complete-primary">Next level</button>
         </div>

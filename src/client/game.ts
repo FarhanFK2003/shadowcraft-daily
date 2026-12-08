@@ -8,11 +8,13 @@ import {
   evaluate,
   inBounds,
   nextHint,
+  planMoves,
   starsFor,
   voxelKey,
   type Hint,
   type Puzzle,
   type Voxel,
+  type WallStatus,
 } from '../shared/voxel';
 import {
   isUnlocked,
@@ -37,10 +39,31 @@ const el = {
   menu: requireElement('menu-button', HTMLButtonElement),
   eyebrow: requireElement('level-eyebrow', HTMLSpanElement),
   title: requireElement('level-title', HTMLHeadingElement),
-  moves: requireElement('moves', HTMLSpanElement),
-  par: requireElement('par', HTMLSpanElement),
+  moves: requireElement('moves', HTMLElement),
+  par: requireElement('par', HTMLElement),
   matchValue: requireElement('match-value', HTMLSpanElement),
-  matchBar: requireElement('match-bar', HTMLElement),
+  wallLeft: requireElement('wall-left', HTMLDivElement),
+  wallBack: requireElement('wall-back', HTMLDivElement),
+  wallLeftCount: requireElement('wall-left-count', HTMLSpanElement),
+  wallBackCount: requireElement('wall-back-count', HTMLSpanElement),
+  wallLeftBar: requireElement('wall-left-bar', HTMLElement),
+  wallBackBar: requireElement('wall-back-bar', HTMLElement),
+  continueButton: requireElement('continue-button', HTMLButtonElement),
+  continueSub: requireElement('continue-sub', HTMLSpanElement),
+  campaignFigure: requireElement('campaign-figure', HTMLSpanElement),
+  campaignBar: requireElement('campaign-bar', HTMLElement),
+  dailyFigure: requireElement('daily-figure', HTMLSpanElement),
+  dailyBar: requireElement('daily-bar', HTMLElement),
+  dailyScreen: requireElement('daily-screen', HTMLElement),
+  dailyBack: requireElement('daily-back', HTMLButtonElement),
+  dailyTitle: requireElement('daily-title', HTMLHeadingElement),
+  dailyMeta: requireElement('daily-meta', HTMLParagraphElement),
+  dailyStreak: requireElement('daily-streak', HTMLSpanElement),
+  dailyLongest: requireElement('daily-longest', HTMLSpanElement),
+  dailyToday: requireElement('daily-today', HTMLSpanElement),
+  dailyPlay: requireElement('daily-play', HTMLButtonElement),
+  dailyBoard: requireElement('daily-board', HTMLOListElement),
+  dailyBoardStatus: requireElement('daily-board-status', HTMLParagraphElement),
   tip: requireElement('tip', HTMLParagraphElement),
   build: requireElement('tool-build', HTMLButtonElement),
   erase: requireElement('tool-erase', HTMLButtonElement),
@@ -73,9 +96,8 @@ const el = {
   statTime: requireElement('stat-time', HTMLSpanElement),
   statStreak: requireElement('stat-streak', HTMLSpanElement),
   leaderboard: requireElement('leaderboard', HTMLOListElement),
-  openLeaderboard: requireElement('open-leaderboard', HTMLButtonElement),
   blocksMetric: requireElement('blocks-metric', HTMLDivElement),
-  blocks: requireElement('blocks', HTMLSpanElement),
+  blocks: requireElement('blocks', HTMLElement),
   rotateLeft: requireElement('rotate-left', HTMLButtonElement),
   rotateRight: requireElement('rotate-right', HTMLButtonElement),
   resetView: requireElement('reset-view', HTMLButtonElement),
@@ -115,7 +137,7 @@ function currentVoxels(): Voxel[] {
   return [...voxels.values()];
 }
 
-function startSession(next: Session): void {
+function startSession(next: Session, fixedStart = true): void {
   // Soft fade between puzzles.
   el.canvas.classList.remove('enter');
   void el.canvas.offsetWidth;
@@ -124,7 +146,7 @@ function startSession(next: Session): void {
   view.setGrid(next.puzzle.size);
   view.clearBlocks();
   voxels = new Map(next.puzzle.start.map((v) => [voxelKey(v), { ...v }]));
-  next.puzzle.start.forEach((v) => view.addBlock(v, { fixed: true }));
+  next.puzzle.start.forEach((v) => view.addBlock(v, { fixed: fixedStart }));
   history = [];
   moves = 0;
   solved = false;
@@ -223,13 +245,25 @@ function refresh(): void {
   view.showEvaluation(evaluation);
   const percent = Math.round(evaluation.score * 100);
   el.matchValue.textContent = `${percent}%`;
-  el.matchBar.style.width = `${percent}%`;
+  showWall(el.wallBack, el.wallBackCount, el.wallBackBar, evaluation.front);
+  showWall(el.wallLeft, el.wallLeftCount, el.wallLeftBar, evaluation.side);
   el.moves.textContent = String(moves);
   el.undo.disabled = history.length === 0;
   const limit = session.puzzle.maxBlocks;
   el.blocksMetric.hidden = limit === null;
   el.blocks.textContent = limit === null ? '' : `${voxels.size}/${limit}`;
   el.blocksMetric.classList.toggle('full', limit !== null && voxels.size >= limit);
+}
+
+/** Per-wall readout: matched target cells, with extra shadow flagged. */
+function showWall(row: HTMLElement, count: HTMLElement, bar: HTMLElement, status: WallStatus): void {
+  const total = status.matched.length + status.missing.length;
+  count.textContent = status.extra.length
+    ? `${status.matched.length}/${total} · +${status.extra.length}`
+    : `${status.matched.length}/${total}`;
+  bar.style.width = `${total ? (status.matched.length / total) * 100 : 0}%`;
+  row.classList.toggle('done', status.missing.length === 0 && status.extra.length === 0);
+  row.classList.toggle('over', status.extra.length > 0);
 }
 
 function checkSolved(): void {
@@ -394,75 +428,143 @@ el.canvas.addEventListener('pointerleave', () => view.showGhost(null, false));
 // Screens
 // ---------------------------------------------------------------------------
 
-type ScreenName = 'home' | 'levels' | 'play';
+type ScreenName = 'home' | 'levels' | 'daily' | 'play';
 
 function showScreen(name: ScreenName): void {
   document.body.dataset.screen = name;
   el.home.hidden = name !== 'home';
   el.levels.hidden = name !== 'levels';
+  el.dailyScreen.hidden = name !== 'daily';
   el.complete.hidden = true;
-  if (name !== 'play') view.showGhost(null, false);
+  // Menus slowly turn the scene; gameplay returns to the default view.
+  view.setAutoRotate(name !== 'play');
+  if (name === 'play') {
+    view.resetView();
+    updateViewButton();
+  } else {
+    view.showGhost(null, false);
+  }
   if (name === 'home') renderHome();
   if (name === 'levels') renderLevels();
+  if (name === 'daily') renderDaily();
 }
 
 const STAR_PATH = 'M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6z';
+const LOCK_PATHS = ['M7 11V8a5 5 0 0 1 10 0v3', 'M5 11h14v10H5z'];
+
+function svgIcon(className: string, paths: string[], filled = false): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', className);
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    if (filled) path.setAttribute('stroke', 'none');
+    svg.append(path);
+  }
+  return svg;
+}
 
 function starIcons(count: number, total = 3): SVGSVGElement[] {
-  return Array.from({ length: total }, (_, i) => {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('class', i < count ? 'star on' : 'star');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', STAR_PATH);
-    svg.append(path);
-    return svg;
-  });
+  return Array.from({ length: total }, (_, i) => svgIcon(i < count ? 'star on' : 'star', [STAR_PATH], true));
+}
+
+function span(className: string, text: string): HTMLSpanElement {
+  const element = document.createElement('span');
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+/** True when the current session is an unfinished, started campaign level. */
+function hasLevelInProgress(): boolean {
+  return session?.level !== null && session?.level !== undefined && !solved && moves > 0;
 }
 
 function renderHome(): void {
-  const stars = totalStars(progress);
   const done = Object.keys(progress).length;
-  el.campaignSub.textContent = done ? `${done}/${LEVELS.length} levels · ${stars}/${LEVELS.length * 3} stars` : '15 levels · 3 chapters';
+  const stars = totalStars(progress);
+  const total = document.createElement('small');
+  total.textContent = `/${LEVELS.length}`;
+  el.campaignFigure.replaceChildren(String(done), total);
+  el.campaignSub.textContent = done
+    ? `${stars}/${LEVELS.length * 3} stars · ${CHAPTERS.length} chapters`
+    : `${CHAPTERS.length} chapters of shadow puzzles`;
+  el.campaignBar.style.width = `${(done / LEVELS.length) * 100}%`;
+
+  const resume = hasLevelInProgress() ? (session?.level ?? null) : null;
+  const next = resume ?? LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
+  if (next) el.continueSub.textContent = `${resume ? 'Resume level' : 'Level'} ${next.id} · ${next.title}`;
+  renderDailyCard();
+}
+
+function renderDailyCard(): void {
+  el.dailyFigure.textContent = `#${puzzleNumber(dailyDate)}`;
+  el.dailySub.textContent = dailyResult
+    ? `Solved in ${dailyResult.moves} moves${streak.current ? ` · ${streak.current}-day streak` : ''}`
+    : streak.current
+      ? `${streak.current}-day streak · keep it going`
+      : 'A new structure every day';
+  el.dailyBar.style.width = dailyResult ? '100%' : '0%';
 }
 
 function renderLevels(): void {
-  el.totalStars.textContent = `★ ${totalStars(progress)}/${LEVELS.length * 3}`;
+  el.totalStars.replaceChildren(...starIcons(1, 1), `${totalStars(progress)}/${LEVELS.length * 3}`);
   const current = nextLevelId(progress);
   el.chapters.replaceChildren(
     ...CHAPTERS.map((name, chapter) => {
+      const levels = LEVELS.filter((l) => l.chapter === chapter);
+      const unlocked = levels.some((l) => isUnlocked(progress, l.id));
       const section = document.createElement('section');
-      section.className = 'chapter';
+      section.className = unlocked ? 'chapter' : 'chapter locked';
       const head = document.createElement('div');
       head.className = 'chapter-head';
-      const title = document.createElement('span');
-      title.className = 'chapter-name';
-      title.textContent = name;
-      const label = document.createElement('span');
-      label.className = 'label';
-      label.textContent = `Chapter ${chapter + 1}`;
-      head.append(title, label);
+      const chapterStars = levels.reduce((sum, l) => sum + levelStars(progress, l.id), 0);
+      head.append(
+        span('chapter-index', String(chapter + 1).padStart(2, '0')),
+        span('chapter-name', name),
+        span('chapter-stars', unlocked ? `${chapterStars}/${levels.length * 3}` : 'Locked')
+      );
       const grid = document.createElement('div');
       grid.className = 'level-grid';
-      for (const level of LEVELS.filter((l) => l.chapter === chapter)) {
+      for (const level of levels) {
         const tile = document.createElement('button');
-        tile.className = level.id === current ? 'level-tile current' : 'level-tile';
-        tile.disabled = !isUnlocked(progress, level.id);
-        tile.title = level.title;
-        tile.setAttribute('aria-label', `Level ${level.id}: ${level.title}`);
-        const number = document.createElement('span');
-        number.textContent = String(level.id);
-        const stars = document.createElement('span');
-        stars.className = 'mini-stars';
-        stars.append(...starIcons(levelStars(progress, level.id)));
-        tile.append(number, stars);
-        tile.addEventListener('click', () => startLevel(level));
+        const open = isUnlocked(progress, level.id);
+        const done = progress[level.id] !== undefined;
+        tile.className = ['level-tile', done ? 'done' : '', level.id === current ? 'current' : ''].join(' ').trim();
+        tile.disabled = !open;
+        tile.title = open ? level.title : 'Complete the previous level to unlock';
+        tile.setAttribute('aria-label', `Level ${level.id}: ${level.title}${open ? '' : ' (locked)'}`);
+        if (open) {
+          const stars = document.createElement('span');
+          stars.className = 'mini-stars';
+          stars.append(...starIcons(levelStars(progress, level.id)));
+          tile.append(span('', String(level.id)), stars);
+          tile.addEventListener('click', () => startLevel(level));
+        } else {
+          tile.append(svgIcon('lock', LOCK_PATHS));
+        }
         grid.append(tile);
       }
       section.append(head, grid);
       return section;
     })
   );
+}
+
+function renderDaily(): void {
+  const { puzzle, par } = generateDailyPuzzle(dailyDate);
+  const strays = puzzle.start.length;
+  el.dailyTitle.textContent = `ShadowCraft #${puzzleNumber(dailyDate)}`;
+  el.dailyMeta.textContent =
+    `${puzzle.size.w}×${puzzle.size.d} grid · ${puzzle.size.h} layers · par ${par}` +
+    (strays ? ` · ${strays} stray block${strays === 1 ? '' : 's'}` : '');
+  el.dailyStreak.textContent = String(streak.current);
+  el.dailyLongest.textContent = String(streak.longest);
+  el.dailyToday.textContent = dailyResult ? `${dailyResult.moves} mv` : '—';
+  el.dailyPlay.textContent = dailyResult ? 'Play again for a better score' : 'Play today’s puzzle';
+  void loadLeaderboard(el.dailyBoard, el.dailyBoardStatus);
 }
 
 function openSheet(eyebrow: string, title: string, stars: number | null, detail: string): void {
@@ -497,44 +599,39 @@ function showStats(result: PlayerResult): void {
 function leaderboardRow(rank: number, name: string, rowMoves: number, timeSec: number, isPlayer: boolean): HTMLLIElement {
   const item = document.createElement('li');
   item.className = isPlayer ? 'row player' : 'row';
-  const cells: [string, string][] = [
-    ['rank', `#${rank}`],
-    ['name', `u/${name}`],
-    ['moves', `${rowMoves} mv`],
-    ['time', formatTime(timeSec * 1000)],
-  ];
-  for (const [className, text] of cells) {
-    const span = document.createElement('span');
-    span.className = className;
-    span.textContent = text;
-    item.append(span);
-  }
+  item.append(
+    span('rank', String(rank)),
+    span('name', `u/${name}`),
+    span('moves', `${rowMoves} mv`),
+    span('time', formatTime(timeSec * 1000))
+  );
   return item;
 }
 
-function renderLeaderboard(board: LeaderboardResponse): void {
-  el.leaderboard.replaceChildren(
+function renderLeaderboard(board: LeaderboardResponse, list: HTMLOListElement, status: HTMLElement): void {
+  list.replaceChildren(
     ...board.entries.map((e) => leaderboardRow(e.rank, e.username, e.moves, e.timeSec, e.username === username))
   );
   const player = board.player;
   if (player && !board.entries.some((e) => e.username === player.username)) {
-    el.leaderboard.append(leaderboardRow(player.rank, player.username, player.moves, player.timeSec, true));
+    list.append(leaderboardRow(player.rank, player.username, player.moves, player.timeSec, true));
   }
-  el.completeStatus.textContent = board.total
-    ? `${board.total} solver${board.total === 1 ? '' : 's'} today`
+  status.textContent = board.total
+    ? `${board.total} solver${board.total === 1 ? '' : 's'} today · fewest moves, then fastest`
     : 'No solves yet today. Be the first.';
 }
 
-async function loadLeaderboard(): Promise<void> {
+async function loadLeaderboard(list: HTMLOListElement, status: HTMLElement): Promise<void> {
   if (!online) {
-    el.completeStatus.textContent = 'Leaderboard unavailable offline.';
+    list.replaceChildren();
+    status.textContent = 'Leaderboard unavailable offline.';
     return;
   }
-  el.completeStatus.textContent = 'Loading leaderboard…';
+  status.textContent = 'Loading leaderboard…';
   try {
-    renderLeaderboard(await fetchLeaderboard(dailyDate));
+    renderLeaderboard(await fetchLeaderboard(dailyDate), list, status);
   } catch (error) {
-    el.completeStatus.textContent = `Couldn’t load leaderboard: ${errorText(error)}`;
+    status.textContent = `Couldn’t load leaderboard: ${errorText(error)}`;
   }
 }
 
@@ -553,7 +650,7 @@ async function submitDaily(date: string, finalMoves: number, finalVoxels: Voxel[
     if (!response.firstCompletion) {
       el.completeDetail.textContent = response.improved ? 'New personal best for today.' : 'Your best result today is kept.';
     }
-    await loadLeaderboard();
+    await loadLeaderboard(el.leaderboard, el.completeStatus);
   } catch (error) {
     el.completeStatus.textContent = `Couldn’t save result: ${errorText(error)}`;
     el.completeRetry.hidden = false;
@@ -566,27 +663,18 @@ function showDailyComplete(): void {
   const stars = starsFor(moves, session.par);
   openSheet(
     `Daily challenge · #${puzzleNumber(session.dailyDate)}`,
-    'Shadows matched',
+    stars === 3 ? 'Perfect projection' : 'Shadows matched',
     stars,
     `${moves} move${moves === 1 ? '' : 's'} · par ${session.par}`
   );
   el.completePrimary.textContent = 'Done';
-  el.completePrimary.onclick = () => showScreen('home');
+  el.completePrimary.onclick = () => showScreen('daily');
   el.completeSecondary.textContent = 'Replay';
   el.completeSecondary.onclick = () => {
     el.complete.hidden = true;
     reset();
   };
   void submitDaily(session.dailyDate, moves, currentVoxels());
-}
-
-function showLeaderboardSheet(): void {
-  openSheet(`Daily challenge · #${puzzleNumber(dailyDate)}`, 'Today’s leaderboard', null, '');
-  if (dailyResult) showStats(dailyResult);
-  el.completeSecondary.hidden = true;
-  el.completePrimary.textContent = 'Close';
-  el.completePrimary.onclick = () => (el.complete.hidden = true);
-  void loadLeaderboard();
 }
 
 function syncCampaign(levelId: number, finalMoves: number, finalVoxels: Voxel[]): void {
@@ -604,18 +692,17 @@ function showLevelComplete(): void {
   const level = session.level;
   const stars = starsFor(moves, level.par);
   const best = progress[level.id];
-  if (best === undefined || moves < best) {
+  const newBest = best === undefined || moves < best;
+  if (newBest) {
     progress = { ...progress, [level.id]: moves };
     saveLocalProgress(progress);
   }
   syncCampaign(level.id, moves, currentVoxels());
-  openSheet(`Level ${level.id} · ${level.title}`, '', stars, '');
-  el.completeEyebrow.textContent = `Level ${level.id} · ${level.title}`;
-  el.completeTitle.textContent = stars === 3 ? 'Perfect projection' : 'Level complete';
-  el.completeStars.replaceChildren(...starIcons(stars));
-  el.completeDetail.textContent =
+  const detail =
     `${moves} move${moves === 1 ? '' : 's'} · par ${level.par}` +
-    (stars < 3 ? ` · reach par for three stars` : '');
+    (best !== undefined ? (newBest ? ' · new best' : ` · best ${best}`) : '') +
+    (stars < 3 ? ' · match par for three stars' : '');
+  openSheet(`Level ${level.id} · ${level.title}`, stars === 3 ? 'Perfect projection' : 'Level complete', stars, detail);
   const next = LEVELS.find((l) => l.id === level.id + 1);
   el.completePrimary.textContent = next ? 'Next level' : 'All levels';
   el.completePrimary.onclick = () => (next ? startLevel(next) : showScreen('levels'));
@@ -624,23 +711,22 @@ function showLevelComplete(): void {
     el.complete.hidden = true;
     reset();
   };
-  el.complete.hidden = false;
 }
 
-el.menu.addEventListener('click', () => showScreen('home'));
+el.menu.addEventListener('click', () => showScreen(session?.dailyDate ? 'daily' : 'home'));
 el.openCampaign.addEventListener('click', () => showScreen('levels'));
 el.levelsBack.addEventListener('click', () => showScreen('home'));
-el.openDaily.addEventListener('click', startDaily);
-el.openLeaderboard.addEventListener('click', showLeaderboardSheet);
-
-function renderDailyCard(): void {
-  const number = `#${puzzleNumber(dailyDate)}`;
-  const streakText = streak.current ? ` · ${streak.current}-day streak` : '';
-  el.dailySub.textContent = dailyResult
-    ? `${number} · solved in ${dailyResult.moves} moves${streakText}`
-    : `${number} · a new structure every day${streakText}`;
-  el.openLeaderboard.hidden = !online;
-}
+el.openDaily.addEventListener('click', () => showScreen('daily'));
+el.dailyBack.addEventListener('click', () => showScreen('home'));
+el.dailyPlay.addEventListener('click', startDaily);
+el.continueButton.addEventListener('click', () => {
+  if (hasLevelInProgress()) {
+    showScreen('play');
+    return;
+  }
+  const next = LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
+  if (next) startLevel(next);
+});
 
 // ---------------------------------------------------------------------------
 // Boot
@@ -660,17 +746,25 @@ async function loadServerState(): Promise<void> {
     console.error('Server unavailable, playing offline:', error);
     showToast('Offline mode: progress is saved on this device only');
   }
-  renderDailyCard();
-  if (document.body.dataset.screen === 'home') renderHome();
-  if (document.body.dataset.screen === 'levels') renderLevels();
+  const screen = document.body.dataset.screen;
+  if (screen === 'home') renderHome();
+  if (screen === 'levels') renderLevels();
+  if (screen === 'daily') renderDaily();
 }
 
-const firstLevel = LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
-if (firstLevel) {
-  startSession({ puzzle: firstLevel.puzzle, par: firstLevel.par, level: firstLevel, dailyDate: null });
+/** Menu backdrop: a finished structure, slowly turning. */
+function showShowcase(): void {
+  const level = LEVELS.find((l) => l.title === 'Penrose Steps') ?? LEVELS[0];
+  if (!level) return;
+  let blocks = level.puzzle.start.map((b) => ({ ...b }));
+  for (const move of planMoves(level.puzzle, blocks)) {
+    blocks = move.type === 'add' ? [...blocks, move.voxel] : blocks.filter((b) => voxelKey(b) !== voxelKey(move.voxel));
+  }
+  startSession({ puzzle: { ...level.puzzle, start: blocks }, par: level.par, level: null, dailyDate: null }, false);
 }
+
+showShowcase();
 showScreen('home');
-renderDailyCard();
 void loadServerState();
 
 new ResizeObserver(() => view.resize()).observe(el.canvas);

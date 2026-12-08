@@ -538,7 +538,14 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     return Math.min(da, Math.PI * 2 - da) < 0.01 && Math.abs(orbit.targetElevation - DEFAULT_ELEVATION) < 0.01;
   }
 
+  let autoRotate = false;
+
+  function setAutoRotate(enabled: boolean): void {
+    autoRotate = enabled;
+  }
+
   function stepOrbit(): void {
+    if (autoRotate) orbit.targetAzimuth += 0.0025;
     const da = orbit.targetAzimuth - orbit.azimuth;
     const de = orbit.targetElevation - orbit.elevation;
     if (Math.abs(da) < 1e-4 && Math.abs(de) < 1e-4) return;
@@ -598,6 +605,7 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
     resize,
     render,
     orbitBy,
+    setAutoRotate,
     rotateStep,
     resetView,
     isDefaultView,
