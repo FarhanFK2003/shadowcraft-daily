@@ -180,6 +180,27 @@ body:not([data-screen='play']) .toolbar {
   align-items: flex-end;
 }
 
+.metric[hidden] {
+  display: none;
+}
+
+.metric.full .value {
+  color: var(--amber);
+}
+
+.metric.flash {
+  animation: shake 0.32s ease;
+}
+
+@keyframes shake {
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
 .match {
   top: calc(max(12px, env(safe-area-inset-top)) + 54px);
   right: 14px;

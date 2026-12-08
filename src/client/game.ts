@@ -74,6 +74,8 @@ const el = {
   statStreak: requireElement('stat-streak', HTMLSpanElement),
   leaderboard: requireElement('leaderboard', HTMLOListElement),
   openLeaderboard: requireElement('open-leaderboard', HTMLButtonElement),
+  blocksMetric: requireElement('blocks-metric', HTMLDivElement),
+  blocks: requireElement('blocks', HTMLSpanElement),
   rotateLeft: requireElement('rotate-left', HTMLButtonElement),
   rotateRight: requireElement('rotate-right', HTMLButtonElement),
   resetView: requireElement('reset-view', HTMLButtonElement),
@@ -172,8 +174,23 @@ function apply(action: Hint, record: boolean): void {
   }
 }
 
+function atBlockLimit(): boolean {
+  const limit = session?.puzzle.maxBlocks ?? null;
+  return limit !== null && voxels.size >= limit;
+}
+
+function flashLimit(): void {
+  el.blocksMetric.classList.remove('flash');
+  void el.blocksMetric.offsetWidth;
+  el.blocksMetric.classList.add('flash');
+}
+
 function perform(action: Hint): void {
   if (!session || solved) return;
+  if (action.type === 'add' && atBlockLimit()) {
+    flashLimit();
+    return;
+  }
   apply(action, true);
   refresh();
   checkSolved();
@@ -209,6 +226,10 @@ function refresh(): void {
   el.matchBar.style.width = `${percent}%`;
   el.moves.textContent = String(moves);
   el.undo.disabled = history.length === 0;
+  const limit = session.puzzle.maxBlocks;
+  el.blocksMetric.hidden = limit === null;
+  el.blocks.textContent = limit === null ? '' : `${voxels.size}/${limit}`;
+  el.blocksMetric.classList.toggle('full', limit !== null && voxels.size >= limit);
 }
 
 function checkSolved(): void {
@@ -244,7 +265,7 @@ function setLayer(next: number): void {
 /** Resolves what a tap at the given point would do. */
 function actionAt(clientX: number, clientY: number): Hint | null {
   if (!session) return null;
-  const picked = view.pick(clientX, clientY, layer);
+  const picked = view.pick(clientX, clientY, layer, tool === 'build');
   if (!picked) return null;
   if (tool === 'erase') {
     return picked.kind === 'block' ? { type: 'remove', voxel: picked.voxel } : null;

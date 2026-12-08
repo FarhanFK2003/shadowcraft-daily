@@ -17,6 +17,8 @@ export type Puzzle = {
   side: string[];
   /** Blocks present when the puzzle starts. */
   start: Voxel[];
+  /** Optional block limit: the finished structure may use at most this many blocks. */
+  maxBlocks: number | null;
 };
 
 export type WallStatus = {
@@ -31,6 +33,8 @@ export type Evaluation = {
   /** Intersection-over-union across both walls, 0..1. */
   score: number;
   solved: boolean;
+  /** False when the structure exceeds the puzzle's block limit. */
+  withinLimit: boolean;
 };
 
 export type Hint = { type: 'add' | 'remove'; voxel: Voxel };
@@ -50,12 +54,18 @@ export function inBounds(size: GridSize, v: Voxel): boolean {
   return v.x >= 0 && v.x < size.w && v.y >= 0 && v.y < size.h && v.z >= 0 && v.z < size.d;
 }
 
-export function createPuzzle(size: GridSize, solution: Voxel[], start: Voxel[] = []): Puzzle {
+export function createPuzzle(
+  size: GridSize,
+  solution: Voxel[],
+  start: Voxel[] = [],
+  maxBlocks: number | null = null
+): Puzzle {
   return {
     size,
     front: [...projectFront(solution)].sort(),
     side: [...projectSide(solution)].sort(),
     start: start.map((v) => ({ ...v })),
+    maxBlocks,
   };
 }
 
@@ -76,7 +86,8 @@ export function evaluate(puzzle: Puzzle, voxels: readonly Voxel[]): Evaluation {
     matched + front.missing.length + front.extra.length + side.missing.length + side.extra.length;
   const solved =
     front.missing.length + front.extra.length + side.missing.length + side.extra.length === 0;
-  return { front, side, score: union === 0 ? 0 : matched / union, solved };
+  const withinLimit = puzzle.maxBlocks === null || voxels.length <= puzzle.maxBlocks;
+  return { front, side, score: union === 0 ? 0 : matched / union, solved: solved && withinLimit, withinLimit };
 }
 
 /** Target rows per layer: x values on the back wall, z values on the left wall. */
@@ -97,7 +108,7 @@ function layerTargets(puzzle: Puzzle, y: number): { xs: number[]; zs: number[] }
  * only help coverage); then uncovered x and z values are paired up, needing
  * max(|uncovered x|, |uncovered z|) additions. This is provably minimal.
  */
-export function planMoves(puzzle: Puzzle, voxels: readonly Voxel[]): Hint[] {
+function planUnlimited(puzzle: Puzzle, voxels: readonly Voxel[]): Hint[] {
   const plan: Hint[] = [];
   const occupied = new Set(voxels.map(voxelKey));
   for (let y = 0; y < puzzle.size.h; y++) {
@@ -132,6 +143,36 @@ export function planMoves(puzzle: Puzzle, voxels: readonly Voxel[]): Hint[] {
 /** Prefers a value that rests on an existing block, for tidier structures. */
 function choose(values: number[], supported: (value: number) => boolean): number {
   return values.find(supported) ?? values[0] ?? 0;
+}
+
+function finalCount(voxels: readonly Voxel[], plan: readonly Hint[]): number {
+  return plan.reduce((n, m) => n + (m.type === 'add' ? 1 : -1), voxels.length);
+}
+
+/**
+ * Optimal plan respecting the block limit. Without a limit (or when the
+ * unlimited plan fits) the per-layer plan is optimal. Otherwise some kept
+ * blocks must go: search removal sets of up to three kept blocks and re-plan
+ * the rest, which is exhaustive for the small excesses levels are built with.
+ */
+export function planMoves(puzzle: Puzzle, voxels: readonly Voxel[]): Hint[] {
+  const plan = planUnlimited(puzzle, voxels);
+  if (puzzle.maxBlocks === null || finalCount(voxels, plan) <= puzzle.maxBlocks) return plan;
+  return searchWithinLimit(puzzle, voxels, puzzle.maxBlocks, 3) ?? plan;
+}
+
+function searchWithinLimit(puzzle: Puzzle, voxels: readonly Voxel[], limit: number, depth: number): Hint[] | null {
+  const plan = planUnlimited(puzzle, voxels);
+  if (finalCount(voxels, plan) <= limit) return plan;
+  if (depth === 0) return null;
+  const removed = new Set(plan.filter((m) => m.type === 'remove').map((m) => voxelKey(m.voxel)));
+  let best: Hint[] | null = null;
+  for (const v of voxels) {
+    if (removed.has(voxelKey(v))) continue;
+    const rest = searchWithinLimit(puzzle, voxels.filter((b) => b !== v), limit, depth - 1);
+    if (rest && (!best || rest.length + 1 < best.length)) best = [{ type: 'remove', voxel: v }, ...rest];
+  }
+  return best;
 }
 
 export function minMoves(puzzle: Puzzle, voxels: readonly Voxel[]): number {

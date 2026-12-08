@@ -369,11 +369,13 @@ export function createShadowScene(canvas: HTMLCanvasElement) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
 
-  function pick(clientX: number, clientY: number, layer: number): Pick | null {
+  function pick(clientX: number, clientY: number, layer: number, includePlane = true): Pick | null {
     const rect = canvas.getBoundingClientRect();
     pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    const hits = raycaster.intersectObjects([...blockMeshes.values(), layerPlane], false);
+    // Erasing ignores the layer plane so it never hides blocks at that height.
+    const targets: THREE.Object3D[] = includePlane ? [...blockMeshes.values(), layerPlane] : [...blockMeshes.values()];
+    const hits = raycaster.intersectObjects(targets, false);
     for (const hit of hits) {
       if (hit.object === layerPlane) {
         const voxel = { x: Math.floor(hit.point.x), y: layer, z: Math.floor(hit.point.z) };
