@@ -9,7 +9,7 @@
     "deploy": "npm run test:types && npm run lint && devvit upload",
     "dev": "devvit playtest",
     "launch": "npm run deploy && devvit publish",
-    "lint": "eslint 'src/**/*.{ts,tsx}'",
+    "lint": "eslint src --max-warnings 0",
     "login": "devvit login",
     "prettier": "prettier --write .",
     "test:types": "tsc --build",
