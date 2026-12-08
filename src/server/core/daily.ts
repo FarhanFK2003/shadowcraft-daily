@@ -36,9 +36,9 @@ const keys = {
  */
 function verify(puzzle: Puzzle, par: number, moves: number, voxelsInput: unknown): string | null {
   const voxels = parseVoxels(voxelsInput, puzzle.size);
-  if (!voxels || !evaluate(puzzle, voxels).solved) return 'Submission does not match the target shadows';
+  if (!voxels || !evaluate(puzzle, voxels).solved) return 'That structure doesn’t match both shadows.';
   const lowerBound = Math.max(par, symmetricDifference(puzzle.start, voxels));
-  if (!Number.isInteger(moves) || moves < lowerBound || moves > MAX_MOVES) return 'Invalid move count';
+  if (!Number.isInteger(moves) || moves < lowerBound || moves > MAX_MOVES) return 'That move count doesn’t add up.';
   return null;
 }
 
@@ -132,7 +132,7 @@ export async function submitResult(
 
   const started = toInt((await redis.get(keys.start(date, user))) ?? undefined);
   if (!started) {
-    return { ok: false, status: 409, message: 'Puzzle session not found; reload the puzzle' };
+    return { ok: false, status: 409, message: 'Session expired. Reopen the puzzle.' };
   }
   const now = Date.now();
   const timeMs = Math.max(0, now - started);
@@ -167,7 +167,7 @@ export async function submitResult(
     redis.zRank(lbKey, user),
   ]);
   if (!result) {
-    return { ok: false, status: 409, message: 'Result could not be saved' };
+    return { ok: false, status: 409, message: 'Couldn’t save that result.' };
   }
   return {
     ok: true,

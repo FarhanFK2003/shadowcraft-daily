@@ -88,7 +88,7 @@ api.post('/submit', async (c) => {
     // Allow yesterday's puzzle so a game started just before midnight UTC still counts.
     const today = utcDateKey();
     if (!isDateKey(date) || (date !== today && date !== previousDateKey(today))) {
-      return c.json<ErrorResponse>({ status: 'error', message: 'Puzzle date is not active' }, 400);
+      return c.json<ErrorResponse>({ status: 'error', message: 'This puzzle has closed.' }, 400);
     }
     if (typeof moves !== 'number' || voxels === null) {
       return c.json<ErrorResponse>({ status: 'error', message: 'Malformed submission' }, 400);

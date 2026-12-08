@@ -170,7 +170,7 @@ function startDaily(): void {
   const { puzzle, par } = generateDailyPuzzle(dailyDate);
   el.eyebrow.textContent = 'Daily challenge';
   el.title.textContent = `ShadowCraft #${puzzleNumber(dailyDate)}`;
-  el.tip.textContent = 'One structure, two shadows. Match both walls in as few moves as you can.';
+  el.tip.textContent = 'Match both walls. Fewer moves rank higher.';
   startSession({ puzzle, par, level: null, dailyDate });
   showScreen('play');
   // Starts the server-side timer; failures leave the game playable offline.
@@ -489,13 +489,13 @@ function renderHome(): void {
   total.textContent = `/${LEVELS.length}`;
   el.campaignFigure.replaceChildren(String(done), total);
   el.campaignSub.textContent = done
-    ? `${stars}/${LEVELS.length * 3} stars · ${CHAPTERS.length} chapters`
-    : `${CHAPTERS.length} chapters of shadow puzzles`;
+    ? `${stars} of ${LEVELS.length * 3} stars`
+    : `${LEVELS.length} levels · ${CHAPTERS.length} chapters`;
   el.campaignBar.style.width = `${(done / LEVELS.length) * 100}%`;
 
   const resume = hasLevelInProgress() ? (session?.level ?? null) : null;
   const next = resume ?? LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
-  if (next) el.continueSub.textContent = `${resume ? 'Resume level' : 'Level'} ${next.id} · ${next.title}`;
+  if (next) el.continueSub.textContent = `Level ${next.id} · ${next.title}${resume ? ' · in progress' : ''}`;
   renderDailyCard();
 }
 
@@ -504,8 +504,8 @@ function renderDailyCard(): void {
   el.dailySub.textContent = dailyResult
     ? `Solved in ${dailyResult.moves} moves${streak.current ? ` · ${streak.current}-day streak` : ''}`
     : streak.current
-      ? `${streak.current}-day streak · keep it going`
-      : 'A new structure every day';
+      ? `${streak.current}-day streak`
+      : 'New every day';
   el.dailyBar.style.width = dailyResult ? '100%' : '0%';
 }
 
@@ -534,7 +534,7 @@ function renderLevels(): void {
         const done = progress[level.id] !== undefined;
         tile.className = ['level-tile', done ? 'done' : '', level.id === current ? 'current' : ''].join(' ').trim();
         tile.disabled = !open;
-        tile.title = open ? level.title : 'Complete the previous level to unlock';
+        tile.title = open ? level.title : 'Locked';
         tile.setAttribute('aria-label', `Level ${level.id}: ${level.title}${open ? '' : ' (locked)'}`);
         if (open) {
           const stars = document.createElement('span');
@@ -563,7 +563,7 @@ function renderDaily(): void {
   el.dailyStreak.textContent = String(streak.current);
   el.dailyLongest.textContent = String(streak.longest);
   el.dailyToday.textContent = dailyResult ? `${dailyResult.moves} mv` : '—';
-  el.dailyPlay.textContent = dailyResult ? 'Play again for a better score' : 'Play today’s puzzle';
+  el.dailyPlay.textContent = dailyResult ? 'Play again' : 'Play today’s puzzle';
   void loadLeaderboard(el.dailyBoard, el.dailyBoardStatus);
 }
 
@@ -617,17 +617,17 @@ function renderLeaderboard(board: LeaderboardResponse, list: HTMLOListElement, s
     list.append(leaderboardRow(player.rank, player.username, player.moves, player.timeSec, true));
   }
   status.textContent = board.total
-    ? `${board.total} solver${board.total === 1 ? '' : 's'} today · fewest moves, then fastest`
-    : 'No solves yet today. Be the first.';
+    ? `${board.total} solver${board.total === 1 ? '' : 's'} · ranked by moves, then time`
+    : 'No solves yet.';
 }
 
 async function loadLeaderboard(list: HTMLOListElement, status: HTMLElement): Promise<void> {
   if (!online) {
     list.replaceChildren();
-    status.textContent = 'Leaderboard unavailable offline.';
+    status.textContent = 'Offline. Leaderboard unavailable.';
     return;
   }
-  status.textContent = 'Loading leaderboard…';
+  status.textContent = 'Loading…';
   try {
     renderLeaderboard(await fetchLeaderboard(dailyDate), list, status);
   } catch (error) {
@@ -637,18 +637,18 @@ async function loadLeaderboard(list: HTMLOListElement, status: HTMLElement): Pro
 
 async function submitDaily(date: string, finalMoves: number, finalVoxels: Voxel[]): Promise<void> {
   if (!online || !username) {
-    el.completeStatus.textContent = online ? 'Log in to Reddit to save your result.' : 'Offline: result not saved.';
+    el.completeStatus.textContent = online ? 'Log in to save your result.' : 'Offline. Result not saved.';
     return;
   }
   el.completeRetry.hidden = true;
-  el.completeStatus.textContent = 'Saving result…';
+  el.completeStatus.textContent = 'Saving…';
   try {
     const response = await submitResult({ date, moves: finalMoves, voxels: finalVoxels });
     streak = response.streak;
     dailyResult = response.result;
     showStats(response.result);
     if (!response.firstCompletion) {
-      el.completeDetail.textContent = response.improved ? 'New personal best for today.' : 'Your best result today is kept.';
+      el.completeDetail.textContent = response.improved ? 'New best for today.' : 'Your earlier result stands.';
     }
     await loadLeaderboard(el.leaderboard, el.completeStatus);
   } catch (error) {
@@ -701,7 +701,7 @@ function showLevelComplete(): void {
   const detail =
     `${moves} move${moves === 1 ? '' : 's'} · par ${level.par}` +
     (best !== undefined ? (newBest ? ' · new best' : ` · best ${best}`) : '') +
-    (stars < 3 ? ' · match par for three stars' : '');
+    (stars < 3 ? ' · three stars at par' : '');
   openSheet(`Level ${level.id} · ${level.title}`, stars === 3 ? 'Perfect projection' : 'Level complete', stars, detail);
   const next = LEVELS.find((l) => l.id === level.id + 1);
   el.completePrimary.textContent = next ? 'Next level' : 'All levels';
@@ -744,7 +744,7 @@ async function loadServerState(): Promise<void> {
     saveLocalProgress(progress);
   } catch (error) {
     console.error('Server unavailable, playing offline:', error);
-    showToast('Offline mode: progress is saved on this device only');
+    showToast('Offline. Progress saves to this device.');
   }
   const screen = document.body.dataset.screen;
   if (screen === 'home') renderHome();
