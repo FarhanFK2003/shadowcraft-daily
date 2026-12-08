@@ -1,527 +1,396 @@
-import * as THREE from 'three';
-import { showToast } from '@devvit/web/client';
-import { createGameScene, KEY_LIGHT_POSITION, type PuzzleShape } from './scene';
-import { SHAPES, poseFor, type Pose } from './puzzle';
-import { createShadowScorer, drawPanel, type ShadowScorer } from './shadow';
-import { fetchLeaderboard, fetchPuzzle, submitResult } from './api';
+import { createShadowScene } from './scene';
+import { CHAPTERS, LEVELS, type Level } from '../shared/levels';
 import {
-  SHAPE_KINDS,
-  START,
-  WIN_THRESHOLD,
-  YAW_STEPS,
-  cloneArrangement,
-  constrain,
-  generatePuzzle,
-  hasOverlap,
-  iou,
-  puzzleNumber,
-  sameState,
-  utcDateKey,
-  type ShapeKind,
-  type ShapeState,
-} from '../shared/puzzle';
-import type { LeaderboardResponse, PlayerResult, StreakInfo } from '../shared/api';
+  evaluate,
+  inBounds,
+  nextHint,
+  starsFor,
+  voxelKey,
+  type Hint,
+  type Puzzle,
+  type Voxel,
+} from '../shared/voxel';
+import {
+  isUnlocked,
+  levelStars,
+  loadLocalProgress,
+  nextLevelId,
+  saveLocalProgress,
+  totalStars,
+  type CampaignProgress,
+} from './progress';
 
-const TAP_MOVE_TOLERANCE_PX = 8;
-
-function requireElement<T extends HTMLElement>(
-  id: string,
-  type: { new (): T; prototype: T }
-): T {
+function requireElement<T extends HTMLElement>(id: string, type: { new (): T; prototype: T }): T {
   const element = document.getElementById(id);
-  if (!(element instanceof type)) {
-    throw new Error(`Missing #${id} element`);
-  }
+  if (!(element instanceof type)) throw new Error(`Missing #${id} element`);
   return element;
 }
 
-const canvas = requireElement('scene', HTMLCanvasElement);
-const targetCanvas = requireElement('target-canvas', HTMLCanvasElement);
-const targetLabel = requireElement('target-label', HTMLSpanElement);
-const scoreValue = requireElement('score-value', HTMLSpanElement);
-const meterFill = requireElement('meter-fill', HTMLDivElement);
-const movesValue = requireElement('moves-value', HTMLSpanElement);
-const streakValue = requireElement('streak-value', HTMLSpanElement);
-const ranksButton = requireElement('ranks-button', HTMLButtonElement);
-const selectionPill = requireElement('selection-pill', HTMLDivElement);
-const selectionLabel = requireElement('selection-label', HTMLSpanElement);
-const selectionSwatch = requireElement('selection-swatch', HTMLSpanElement);
-const rotateLeftButton = requireElement('rotate-left', HTMLButtonElement);
-const rotateRightButton = requireElement('rotate-right', HTMLButtonElement);
-const tipButton = requireElement('tip', HTMLButtonElement);
-const resetButton = requireElement('reset', HTMLButtonElement);
-const modal = requireElement('modal', HTMLDivElement);
-const modalTitle = requireElement('modal-title', HTMLHeadingElement);
-const modalDetail = requireElement('modal-detail', HTMLParagraphElement);
-const modalStats = requireElement('modal-stats', HTMLDivElement);
-const statMoves = requireElement('stat-moves', HTMLSpanElement);
-const statTime = requireElement('stat-time', HTMLSpanElement);
-const statStreak = requireElement('stat-streak', HTMLSpanElement);
-const leaderboardList = requireElement('leaderboard', HTMLOListElement);
-const modalStatus = requireElement('modal-status', HTMLParagraphElement);
-const retryButton = requireElement('retry', HTMLButtonElement);
-const closeButton = requireElement('close-modal', HTMLButtonElement);
-const playAgainButton = requireElement('play-again', HTMLButtonElement);
-
-const { scene, camera, renderer, shapes, selectionRing, resize } = createGameScene(canvas);
-const shapeByKind = new Map<ShapeKind, PuzzleShape>(shapes.map((s) => [s.def.kind, s]));
-
-// ---------------------------------------------------------------------------
-// Game state
-// ---------------------------------------------------------------------------
-
-let puzzleDate = utcDateKey();
-let online = false;
-let username: string | null = null;
-let solution = generatePuzzle(puzzleDate);
-let scorer: ShadowScorer | null = null;
-
-let arrangement = cloneArrangement(START);
-const poses = new Map<ShapeKind, Pose>();
-let moves = 0;
-let score = 0;
-let won = false;
-let selected: ShapeKind | null = null;
-let hovered: ShapeKind | null = null;
-
-function updatePose(kind: ShapeKind, snapVisual: boolean): void {
-  const pose = poseFor(kind, arrangement[kind]);
-  poses.set(kind, pose);
-  const shape = shapeByKind.get(kind);
-  if (shape && snapVisual) {
-    shape.mesh.position.copy(pose.position);
-    shape.mesh.quaternion.copy(pose.quaternion);
-  }
-}
-
-function rescore(): void {
-  if (!scorer) return;
-  const playerMask = scorer.measure(arrangement);
-  score = iou(scorer.targetMask, playerMask);
-  const percent = Math.floor(score * 100);
-  scoreValue.textContent = `${percent}%`;
-  meterFill.style.width = `${percent}%`;
-  meterFill.classList.toggle('matched', score >= WIN_THRESHOLD);
-  drawPanel(targetCanvas, scorer.targetMask, playerMask, scorer.crop);
-}
-
-function setMoves(value: number): void {
-  moves = value;
-  movesValue.textContent = String(moves);
-}
-
-function setStreak(streak: StreakInfo): void {
-  streakValue.textContent = String(streak.current);
-  statStreak.textContent = String(streak.current);
-}
-
-/**
- * Applies a new state for one object if it is on the board and does not
- * collide with the others. Returns whether the state changed.
- */
-function tryApply(kind: ShapeKind, candidate: ShapeState): boolean {
-  const next = constrain(kind, candidate);
-  const previous = arrangement[kind];
-  if (sameState(next, previous)) return false;
-  arrangement[kind] = next;
-  if (hasOverlap(arrangement, kind)) {
-    arrangement[kind] = previous;
-    return false;
-  }
-  updatePose(kind, false);
-  rescore();
-  return true;
-}
-
-// ---------------------------------------------------------------------------
-// Results modal & leaderboard
-// ---------------------------------------------------------------------------
-
-function formatTime(ms: number): string {
-  const total = Math.floor(ms / 1000);
-  const minutes = Math.floor(total / 60);
-  const seconds = String(total % 60).padStart(2, '0');
-  return `${minutes}:${seconds}`;
-}
-
-function openModal(title: string, detail: string): void {
-  modalTitle.textContent = title;
-  modalDetail.textContent = detail;
-  modalStats.hidden = true;
-  leaderboardList.replaceChildren();
-  modalStatus.textContent = '';
-  retryButton.hidden = true;
-  playAgainButton.hidden = !won;
-  modal.hidden = false;
-}
-
-function showStats(result: PlayerResult): void {
-  statMoves.textContent = String(result.moves);
-  statTime.textContent = formatTime(result.timeMs);
-  modalStats.hidden = false;
-}
-
-function leaderboardRow(
-  rank: number,
-  name: string,
-  movesCount: number,
-  timeSec: number,
-  isPlayer: boolean
-): HTMLLIElement {
-  const item = document.createElement('li');
-  item.className = isPlayer ? 'row player' : 'row';
-  const cells: [string, string][] = [
-    ['rank', `#${rank}`],
-    ['name', `u/${name}`],
-    ['moves', `${movesCount} mv`],
-    ['time', formatTime(timeSec * 1000)],
-  ];
-  for (const [className, text] of cells) {
-    const span = document.createElement('span');
-    span.className = className;
-    span.textContent = text;
-    item.append(span);
-  }
-  return item;
-}
-
-function renderLeaderboard(board: LeaderboardResponse): void {
-  leaderboardList.replaceChildren();
-  if (board.entries.length === 0) {
-    modalStatus.textContent = 'No solves yet today. Be the first!';
-    return;
-  }
-  for (const entry of board.entries) {
-    leaderboardList.append(
-      leaderboardRow(entry.rank, entry.username, entry.moves, entry.timeSec, entry.username === username)
-    );
-  }
-  const player = board.player;
-  if (player && !board.entries.some((entry) => entry.username === player.username)) {
-    leaderboardList.append(
-      leaderboardRow(player.rank, player.username, player.moves, player.timeSec, true)
-    );
-  }
-  modalStatus.textContent = `${board.total} solver${board.total === 1 ? '' : 's'} today`;
-}
-
-async function loadLeaderboard(): Promise<void> {
-  if (!online) {
-    modalStatus.textContent = 'Leaderboard unavailable offline.';
-    return;
-  }
-  modalStatus.textContent = 'Loading leaderboard…';
-  try {
-    renderLeaderboard(await fetchLeaderboard(puzzleDate));
-  } catch (error) {
-    modalStatus.textContent = `Couldn't load leaderboard: ${errorText(error)}`;
-  }
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : 'unknown error';
-}
-
-async function submitWin(): Promise<void> {
-  if (!online || !username) {
-    modalStatus.textContent = online
-      ? 'Log in to Reddit to save your result.'
-      : 'Offline: result not saved.';
-    return;
-  }
-  retryButton.hidden = true;
-  modalStatus.textContent = 'Saving result…';
-  try {
-    const response = await submitResult({ date: puzzleDate, moves, arrangement });
-    setStreak(response.streak);
-    showStats(response.result);
-    if (!response.firstCompletion) {
-      modalDetail.textContent = response.improved
-        ? 'New personal best for today!'
-        : 'Your best result today is kept.';
-    }
-    await loadLeaderboard();
-  } catch (error) {
-    modalStatus.textContent = `Couldn't save result: ${errorText(error)}`;
-    retryButton.hidden = false;
-  }
-}
-
-function checkVictory(): void {
-  if (won || score < WIN_THRESHOLD) return;
-  won = true;
-  setSelected(null);
-  openModal('Shadow matched!', `${Math.floor(score * 100)}% match in ${moves} move${moves === 1 ? '' : 's'}`);
-  void submitWin();
-}
-
-retryButton.addEventListener('click', () => void submitWin());
-closeButton.addEventListener('click', () => {
-  modal.hidden = true;
-});
-ranksButton.addEventListener('click', () => {
-  openModal("Today's leaderboard", `Puzzle #${puzzleNumber(puzzleDate)}`);
-  void loadLeaderboard();
-});
-
-// ---------------------------------------------------------------------------
-// Selection & controls
-// ---------------------------------------------------------------------------
-
-function setSelected(kind: ShapeKind | null): void {
-  selected = kind;
-  const def = kind ? SHAPES[kind] : null;
-  selectionPill.classList.toggle('active', def !== null);
-  selectionLabel.textContent = def ? def.label : 'Tap a shape to select it';
-  selectionSwatch.style.background = def ? `#${new THREE.Color(def.color).getHexString()}` : '';
-  rotateLeftButton.disabled = !def?.canYaw;
-  rotateRightButton.disabled = !def?.canYaw;
-  tipButton.disabled = !def?.canTip;
-  if (def) {
-    selectionRing.visible = true;
-    selectionRing.material.opacity = 0;
-  }
-}
-
-selectionPill.addEventListener('animationend', () => selectionPill.classList.remove('blocked'));
-
-function flashBlocked(): void {
-  selectionPill.classList.remove('blocked');
-  void selectionPill.offsetWidth; // restart the CSS animation
-  selectionPill.classList.add('blocked');
-}
-
-function canPlay(): boolean {
-  return scorer !== null && !won;
-}
-
-function rotateSelected(direction: 1 | -1): void {
-  if (!canPlay() || !selected || !SHAPES[selected].canYaw) return;
-  const state = arrangement[selected];
-  const yaw = (state.yaw + direction + YAW_STEPS) % YAW_STEPS;
-  if (tryApply(selected, { ...state, yaw })) {
-    setMoves(moves + 1);
-    checkVictory();
-  } else {
-    flashBlocked();
-  }
-}
-
-function tipSelected(): void {
-  if (!canPlay() || !selected || !SHAPES[selected].canTip) return;
-  const state = arrangement[selected];
-  if (tryApply(selected, { ...state, tipped: !state.tipped })) {
-    setMoves(moves + 1);
-    checkVictory();
-  } else {
-    flashBlocked();
-  }
-}
-
-function resetGame(): void {
-  arrangement = cloneArrangement(START);
-  SHAPE_KINDS.forEach((kind) => updatePose(kind, true));
-  setMoves(0);
-  won = false;
-  modal.hidden = true;
-  drag = null;
-  setSelected(null);
-  rescore();
-}
-
-rotateLeftButton.addEventListener('click', () => rotateSelected(1));
-rotateRightButton.addEventListener('click', () => rotateSelected(-1));
-tipButton.addEventListener('click', tipSelected);
-resetButton.addEventListener('click', resetGame);
-playAgainButton.addEventListener('click', resetGame);
-
-window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') setSelected(null);
-  else if (event.key === 'q' || event.key === 'Q') rotateSelected(1);
-  else if (event.key === 'e' || event.key === 'E') rotateSelected(-1);
-  else if (event.key === 't' || event.key === 'T') tipSelected();
-});
-
-// ---------------------------------------------------------------------------
-// Pointer input: tap to select, drag to move (mouse, touch and pen)
-// ---------------------------------------------------------------------------
-
-type DragState = {
-  kind: ShapeKind;
-  pointerId: number;
-  offsetX: number;
-  offsetZ: number;
-  start: ShapeState;
+const el = {
+  canvas: requireElement('scene', HTMLCanvasElement),
+  menu: requireElement('menu-button', HTMLButtonElement),
+  eyebrow: requireElement('level-eyebrow', HTMLSpanElement),
+  title: requireElement('level-title', HTMLHeadingElement),
+  moves: requireElement('moves', HTMLSpanElement),
+  par: requireElement('par', HTMLSpanElement),
+  matchValue: requireElement('match-value', HTMLSpanElement),
+  matchBar: requireElement('match-bar', HTMLElement),
+  tip: requireElement('tip', HTMLParagraphElement),
+  build: requireElement('tool-build', HTMLButtonElement),
+  erase: requireElement('tool-erase', HTMLButtonElement),
+  layerDown: requireElement('layer-down', HTMLButtonElement),
+  layerUp: requireElement('layer-up', HTMLButtonElement),
+  layerValue: requireElement('layer-value', HTMLSpanElement),
+  undo: requireElement('undo', HTMLButtonElement),
+  hint: requireElement('hint', HTMLButtonElement),
+  reset: requireElement('reset', HTMLButtonElement),
+  home: requireElement('home-screen', HTMLElement),
+  levels: requireElement('levels-screen', HTMLElement),
+  openCampaign: requireElement('open-campaign', HTMLButtonElement),
+  openDaily: requireElement('open-daily', HTMLButtonElement),
+  campaignSub: requireElement('campaign-sub', HTMLSpanElement),
+  dailySub: requireElement('daily-sub', HTMLSpanElement),
+  levelsBack: requireElement('levels-back', HTMLButtonElement),
+  chapters: requireElement('chapters', HTMLDivElement),
+  totalStars: requireElement('total-stars', HTMLSpanElement),
+  complete: requireElement('complete', HTMLDivElement),
+  completeEyebrow: requireElement('complete-eyebrow', HTMLSpanElement),
+  completeTitle: requireElement('complete-title', HTMLHeadingElement),
+  completeStars: requireElement('complete-stars', HTMLDivElement),
+  completeDetail: requireElement('complete-detail', HTMLParagraphElement),
+  completePrimary: requireElement('complete-primary', HTMLButtonElement),
+  completeSecondary: requireElement('complete-secondary', HTMLButtonElement),
 };
 
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-const boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const planeHit = new THREE.Vector3();
-const meshes = shapes.map((shape) => shape.mesh);
+const view = createShadowScene(el.canvas);
 
-let drag: DragState | null = null;
-let tap: { pointerId: number; x: number; y: number } | null = null;
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
 
-function setRay(clientX: number, clientY: number): void {
-  const rect = canvas.getBoundingClientRect();
-  pointer.set(
-    ((clientX - rect.left) / rect.width) * 2 - 1,
-    -((clientY - rect.top) / rect.height) * 2 + 1
-  );
-  raycaster.setFromCamera(pointer, camera);
+type Session = {
+  puzzle: Puzzle;
+  par: number;
+  level: Level | null;
+};
+
+let progress: CampaignProgress = loadLocalProgress();
+let session: Session | null = null;
+let voxels = new Map<string, Voxel>();
+let history: Hint[] = [];
+let moves = 0;
+let layer = 0;
+let tool: 'build' | 'erase' = 'build';
+let solved = false;
+
+function currentVoxels(): Voxel[] {
+  return [...voxels.values()];
 }
 
-function pickShape(clientX: number, clientY: number): ShapeKind | null {
-  setRay(clientX, clientY);
-  const hit = raycaster.intersectObjects(meshes, false)[0];
-  return shapes.find((shape) => shape.mesh === hit?.object)?.def.kind ?? null;
+function startSession(next: Session): void {
+  session = next;
+  view.setGrid(next.puzzle.size);
+  view.clearBlocks();
+  voxels = new Map(next.puzzle.start.map((v) => [voxelKey(v), { ...v }]));
+  next.puzzle.start.forEach((v) => view.addBlock(v, { fixed: true }));
+  history = [];
+  moves = 0;
+  solved = false;
+  setLayer(0);
+  setTool('build');
+  el.par.textContent = String(next.par);
+  refresh();
 }
 
-function boardPoint(clientX: number, clientY: number): THREE.Vector3 | null {
-  setRay(clientX, clientY);
-  return raycaster.ray.intersectPlane(boardPlane, planeHit);
+function startLevel(level: Level): void {
+  el.eyebrow.textContent = `Chapter ${level.chapter + 1} · ${CHAPTERS[level.chapter] ?? ''}`;
+  el.title.textContent = `${level.id}. ${level.title}`;
+  el.tip.textContent = level.tip;
+  startSession({ puzzle: level.puzzle, par: level.par, level });
+  showScreen('play');
 }
 
-canvas.addEventListener('pointerdown', (event) => {
-  if (!event.isPrimary || !canPlay()) return;
-  const kind = pickShape(event.clientX, event.clientY);
-  const point = kind ? boardPoint(event.clientX, event.clientY) : null;
-  if (kind && point) {
-    const state = arrangement[kind];
-    setSelected(kind);
-    drag = {
-      kind,
-      pointerId: event.pointerId,
-      offsetX: state.x - point.x,
-      offsetZ: state.z - point.z,
-      start: { ...state },
-    };
-    canvas.setPointerCapture(event.pointerId);
-    canvas.style.cursor = 'grabbing';
+// ---------------------------------------------------------------------------
+// Moves
+// ---------------------------------------------------------------------------
+
+function apply(action: Hint, record: boolean): void {
+  const key = voxelKey(action.voxel);
+  if (action.type === 'add') {
+    voxels.set(key, { ...action.voxel });
+    view.addBlock(action.voxel, { animate: true });
   } else {
-    tap = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    voxels.delete(key);
+    view.removeBlock(action.voxel);
   }
-});
-
-canvas.addEventListener('pointermove', (event) => {
-  if (drag && event.pointerId === drag.pointerId) {
-    const point = boardPoint(event.clientX, event.clientY);
-    if (!point) return;
-    const state = arrangement[drag.kind];
-    const x = point.x + drag.offsetX;
-    const z = point.z + drag.offsetZ;
-    // Slide along one axis when the diagonal move is blocked by another object.
-    if (!tryApply(drag.kind, { ...state, x, z })) {
-      if (!tryApply(drag.kind, { ...state, x })) tryApply(drag.kind, { ...state, z });
-    }
-    return;
-  }
-  if (event.pointerType === 'mouse' && !drag) {
-    hovered = canPlay() ? pickShape(event.clientX, event.clientY) : null;
-    canvas.style.cursor = hovered ? 'grab' : 'default';
-  }
-});
-
-function endPointer(event: PointerEvent): void {
-  if (drag && event.pointerId === drag.pointerId) {
-    const kind = drag.kind;
-    const changed = !sameState(drag.start, arrangement[kind]);
-    drag = null;
-    canvas.style.cursor = hovered ? 'grab' : 'default';
-    if (changed) {
-      setMoves(moves + 1);
-      checkVictory();
-    }
-    return;
-  }
-  if (tap && event.pointerId === tap.pointerId) {
-    const moved = Math.hypot(event.clientX - tap.x, event.clientY - tap.y);
-    if (event.type === 'pointerup' && moved <= TAP_MOVE_TOLERANCE_PX) setSelected(null);
-    tap = null;
+  if (record) {
+    history.push(action);
+    moves++;
   }
 }
 
-canvas.addEventListener('pointerup', endPointer);
-canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('pointerleave', () => {
-  hovered = null;
-  if (!drag) canvas.style.cursor = 'default';
-});
-
-new ResizeObserver(resize).observe(canvas);
-
-// ---------------------------------------------------------------------------
-// Startup: load today's puzzle, then build the target
-// ---------------------------------------------------------------------------
-
-async function init(): Promise<void> {
-  let previousResult: PlayerResult | null = null;
-  try {
-    const puzzle = await fetchPuzzle();
-    puzzleDate = puzzle.date;
-    username = puzzle.username;
-    previousResult = puzzle.result;
-    online = true;
-    setStreak(puzzle.streak);
-  } catch (error) {
-    console.error('Failed to load puzzle from server:', error);
-    showToast("Offline mode: today's result won't be saved");
-  }
-
-  solution = generatePuzzle(puzzleDate);
-  scorer = createShadowScorer(renderer, KEY_LIGHT_POSITION, solution);
-  scene.add(scorer.ghost);
-  targetLabel.textContent = `Target #${puzzleNumber(puzzleDate)}`;
-  document.body.classList.remove('loading');
-  resetGame();
-
-  if (previousResult) {
-    openModal('Solved today', 'Practice again to beat your best, or come back tomorrow.');
-    showStats(previousResult);
-    void loadLeaderboard();
-  }
+function perform(action: Hint): void {
+  if (!session || solved) return;
+  apply(action, true);
+  refresh();
+  checkSolved();
 }
 
-SHAPE_KINDS.forEach((kind) => updatePose(kind, true));
-void init();
+function undo(): void {
+  const last = history.pop();
+  if (!last || solved) return;
+  apply({ type: last.type === 'add' ? 'remove' : 'add', voxel: last.voxel }, false);
+  moves = Math.max(0, moves - 1);
+  refresh();
+}
+
+function reset(): void {
+  if (session) startSession(session);
+}
+
+function hint(): void {
+  if (!session || solved) return;
+  const next = nextHint(session.puzzle, currentVoxels());
+  if (!next) return;
+  if (next.type === 'add' && next.voxel.y !== layer) setLayer(next.voxel.y);
+  setTool(next.type === 'add' ? 'build' : 'erase');
+  view.showHint(next.voxel, next.type === 'remove');
+}
+
+function refresh(): void {
+  if (!session) return;
+  const evaluation = evaluate(session.puzzle, currentVoxels());
+  view.showEvaluation(evaluation);
+  const percent = Math.round(evaluation.score * 100);
+  el.matchValue.textContent = `${percent}%`;
+  el.matchBar.style.width = `${percent}%`;
+  el.moves.textContent = String(moves);
+  el.undo.disabled = history.length === 0;
+}
+
+function checkSolved(): void {
+  if (!session || solved) return;
+  if (!evaluate(session.puzzle, currentVoxels()).solved) return;
+  solved = true;
+  view.showGhost(null, false);
+  window.setTimeout(() => showLevelComplete(), 450);
+}
 
 // ---------------------------------------------------------------------------
-// Render loop
+// Tools
 // ---------------------------------------------------------------------------
 
-const timer = new THREE.Timer();
+function setTool(next: 'build' | 'erase'): void {
+  tool = next;
+  el.build.classList.toggle('active', tool === 'build');
+  el.erase.classList.toggle('active', tool === 'erase');
+  el.build.setAttribute('aria-pressed', String(tool === 'build'));
+  el.erase.setAttribute('aria-pressed', String(tool === 'erase'));
+}
 
-renderer.setAnimationLoop((time) => {
-  timer.update(time);
-  const dt = Math.min(timer.getDelta(), 0.1);
-  const elapsed = timer.getElapsed();
-  const ease = 1 - Math.exp(-dt * 16);
+function setLayer(next: number): void {
+  const max = (session?.puzzle.size.h ?? 1) - 1;
+  layer = Math.max(0, Math.min(max, next));
+  el.layerValue.textContent = String(layer + 1);
+  el.layerDown.disabled = layer === 0;
+  el.layerUp.disabled = layer === max;
+  view.setLayer(layer);
+}
 
-  for (const shape of shapes) {
-    const kind = shape.def.kind;
-    const pose = poses.get(kind);
-    if (pose) {
-      shape.mesh.position.lerp(pose.position, ease);
-      shape.mesh.quaternion.slerp(pose.quaternion, ease);
-    }
-    const glow =
-      kind === selected ? 0.22 + Math.sin(elapsed * 3) * 0.06 : kind === hovered ? 0.1 : 0;
-    const material = shape.mesh.material;
-    material.emissiveIntensity += (glow - material.emissiveIntensity) * ease;
+/** Resolves what a tap at the given point would do. */
+function actionAt(clientX: number, clientY: number): Hint | null {
+  if (!session) return null;
+  const picked = view.pick(clientX, clientY, layer);
+  if (!picked) return null;
+  if (tool === 'erase') {
+    return picked.kind === 'block' ? { type: 'remove', voxel: picked.voxel } : null;
   }
+  const voxel =
+    picked.kind === 'plane'
+      ? picked.voxel
+      : {
+          x: picked.voxel.x + picked.normal.x,
+          y: picked.voxel.y + picked.normal.y,
+          z: picked.voxel.z + picked.normal.z,
+        };
+  if (!inBounds(session.puzzle.size, voxel) || voxels.has(voxelKey(voxel))) return null;
+  return { type: 'add', voxel };
+}
 
-  const selectedPose = selected ? poses.get(selected) : undefined;
-  if (selected && selectedPose) {
-    const mesh = shapeByKind.get(selected)?.mesh;
-    if (mesh) selectionRing.position.set(mesh.position.x, 0.01, mesh.position.z);
-    const pulse = 1 + Math.sin(elapsed * 3) * 0.04;
-    selectionRing.scale.setScalar(Math.max(selectedPose.halfX, selectedPose.halfZ) * 1.3 * pulse);
-    selectionRing.material.opacity += (0.9 - selectionRing.material.opacity) * ease;
-  } else if (selectionRing.visible) {
-    selectionRing.material.opacity += (0 - selectionRing.material.opacity) * ease;
-    if (selectionRing.material.opacity < 0.01) selectionRing.visible = false;
-  }
+el.build.addEventListener('click', () => setTool('build'));
+el.erase.addEventListener('click', () => setTool('erase'));
+el.layerDown.addEventListener('click', () => setLayer(layer - 1));
+el.layerUp.addEventListener('click', () => setLayer(layer + 1));
+el.undo.addEventListener('click', undo);
+el.hint.addEventListener('click', hint);
+el.reset.addEventListener('click', reset);
 
-  renderer.render(scene, camera);
+window.addEventListener('keydown', (event) => {
+  if (document.body.dataset.screen !== 'play') return;
+  if (event.key === 'b' || event.key === 'B') setTool('build');
+  else if (event.key === 'e' || event.key === 'E') setTool('erase');
+  else if (event.key === 'ArrowUp') setLayer(layer + 1);
+  else if (event.key === 'ArrowDown') setLayer(layer - 1);
+  else if ((event.key === 'z' || event.key === 'Z') && (event.ctrlKey || event.metaKey)) undo();
 });
+
+// ---------------------------------------------------------------------------
+// Pointer input: tap to act, hover to preview
+// ---------------------------------------------------------------------------
+
+const TAP_TOLERANCE_PX = 10;
+let pointerStart: { id: number; x: number; y: number } | null = null;
+
+el.canvas.addEventListener('pointerdown', (event) => {
+  if (!event.isPrimary) return;
+  pointerStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+});
+
+el.canvas.addEventListener('pointerup', (event) => {
+  if (!pointerStart || event.pointerId !== pointerStart.id) return;
+  const moved = Math.hypot(event.clientX - pointerStart.x, event.clientY - pointerStart.y);
+  pointerStart = null;
+  if (moved > TAP_TOLERANCE_PX || document.body.dataset.screen !== 'play') return;
+  const action = actionAt(event.clientX, event.clientY);
+  if (action) perform(action);
+  if (event.pointerType === 'mouse') preview(event.clientX, event.clientY);
+});
+
+el.canvas.addEventListener('pointercancel', () => {
+  pointerStart = null;
+});
+
+function preview(clientX: number, clientY: number): void {
+  if (document.body.dataset.screen !== 'play' || solved) {
+    view.showGhost(null, false);
+    return;
+  }
+  const action = actionAt(clientX, clientY);
+  view.showGhost(action ? action.voxel : null, action?.type === 'remove');
+  el.canvas.style.cursor = action ? 'pointer' : 'default';
+}
+
+el.canvas.addEventListener('pointermove', (event) => {
+  if (event.pointerType === 'mouse') preview(event.clientX, event.clientY);
+});
+el.canvas.addEventListener('pointerleave', () => view.showGhost(null, false));
+
+// ---------------------------------------------------------------------------
+// Screens
+// ---------------------------------------------------------------------------
+
+type ScreenName = 'home' | 'levels' | 'play';
+
+function showScreen(name: ScreenName): void {
+  document.body.dataset.screen = name;
+  el.home.hidden = name !== 'home';
+  el.levels.hidden = name !== 'levels';
+  el.complete.hidden = true;
+  if (name !== 'play') view.showGhost(null, false);
+  if (name === 'home') renderHome();
+  if (name === 'levels') renderLevels();
+}
+
+const STAR_PATH = 'M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6z';
+
+function starIcons(count: number, total = 3): SVGSVGElement[] {
+  return Array.from({ length: total }, (_, i) => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', i < count ? 'star on' : 'star');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', STAR_PATH);
+    svg.append(path);
+    return svg;
+  });
+}
+
+function renderHome(): void {
+  const stars = totalStars(progress);
+  const done = Object.keys(progress).length;
+  el.campaignSub.textContent = done ? `${done}/${LEVELS.length} levels · ${stars}/${LEVELS.length * 3} stars` : '15 levels · 3 chapters';
+}
+
+function renderLevels(): void {
+  el.totalStars.textContent = `★ ${totalStars(progress)}/${LEVELS.length * 3}`;
+  const current = nextLevelId(progress);
+  el.chapters.replaceChildren(
+    ...CHAPTERS.map((name, chapter) => {
+      const section = document.createElement('section');
+      section.className = 'chapter';
+      const head = document.createElement('div');
+      head.className = 'chapter-head';
+      const title = document.createElement('span');
+      title.className = 'chapter-name';
+      title.textContent = name;
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.textContent = `Chapter ${chapter + 1}`;
+      head.append(title, label);
+      const grid = document.createElement('div');
+      grid.className = 'level-grid';
+      for (const level of LEVELS.filter((l) => l.chapter === chapter)) {
+        const tile = document.createElement('button');
+        tile.className = level.id === current ? 'level-tile current' : 'level-tile';
+        tile.disabled = !isUnlocked(progress, level.id);
+        tile.title = level.title;
+        tile.setAttribute('aria-label', `Level ${level.id}: ${level.title}`);
+        const number = document.createElement('span');
+        number.textContent = String(level.id);
+        const stars = document.createElement('span');
+        stars.className = 'mini-stars';
+        stars.append(...starIcons(levelStars(progress, level.id)));
+        tile.append(number, stars);
+        tile.addEventListener('click', () => startLevel(level));
+        grid.append(tile);
+      }
+      section.append(head, grid);
+      return section;
+    })
+  );
+}
+
+function showLevelComplete(): void {
+  if (!session?.level) return;
+  const level = session.level;
+  const stars = starsFor(moves, level.par);
+  const best = progress[level.id];
+  if (best === undefined || moves < best) {
+    progress = { ...progress, [level.id]: moves };
+    saveLocalProgress(progress);
+  }
+  el.completeEyebrow.textContent = `Level ${level.id} · ${level.title}`;
+  el.completeTitle.textContent = stars === 3 ? 'Perfect projection' : 'Level complete';
+  el.completeStars.replaceChildren(...starIcons(stars));
+  el.completeDetail.textContent =
+    `${moves} move${moves === 1 ? '' : 's'} · par ${level.par}` +
+    (stars < 3 ? ` · reach par for three stars` : '');
+  const next = LEVELS.find((l) => l.id === level.id + 1);
+  el.completePrimary.textContent = next ? 'Next level' : 'All levels';
+  el.completePrimary.onclick = () => (next ? startLevel(next) : showScreen('levels'));
+  el.completeSecondary.textContent = 'Replay';
+  el.completeSecondary.onclick = () => {
+    el.complete.hidden = true;
+    reset();
+  };
+  el.complete.hidden = false;
+}
+
+el.menu.addEventListener('click', () => showScreen('home'));
+el.openCampaign.addEventListener('click', () => showScreen('levels'));
+el.levelsBack.addEventListener('click', () => showScreen('home'));
+el.openDaily.disabled = true;
+el.dailySub.textContent = 'Coming soon';
+
+// ---------------------------------------------------------------------------
+// Boot
+// ---------------------------------------------------------------------------
+
+const firstLevel = LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
+if (firstLevel) {
+  startSession({ puzzle: firstLevel.puzzle, par: firstLevel.par, level: firstLevel });
+}
+showScreen('home');
+
+new ResizeObserver(() => view.resize()).observe(el.canvas);
+view.renderer.setAnimationLoop((time: number) => view.render(time));

@@ -6,83 +6,110 @@
       name="viewport"
       content="initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, width=device-width, height=device-height, user-scalable=0"
     />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>ShadowCraft</title>
     <link rel="stylesheet" type="text/css" href="game.css" />
   </head>
-  <body class="loading">
+  <body data-screen="home">
     <canvas id="scene"></canvas>
 
-    <header class="hud hud-top">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <h1 class="brand-name">ShadowCraft</h1>
+    <!-- In-game HUD -->
+    <header class="topbar hud">
+      <button class="icon-button" id="menu-button" aria-label="Menu" title="Menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg>
+      </button>
+      <div class="title-block">
+        <span class="eyebrow" id="level-eyebrow"></span>
+        <h1 class="level-title" id="level-title"></h1>
       </div>
-      <div class="stats-bar">
-        <div class="stat">
-          <span class="stat-label">Moves</span>
-          <span class="stat-value" id="moves-value">0</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">Streak</span>
-          <span class="stat-value" id="streak-value">0</span>
-        </div>
-        <button class="icon-button" id="ranks-button" aria-label="Leaderboard" title="Leaderboard">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" />
-            <path d="M17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4" />
-          </svg>
-        </button>
+      <div class="metrics">
+        <div class="metric"><span class="label">Moves</span><span class="value" id="moves">0</span></div>
+        <div class="metric"><span class="label">Par</span><span class="value" id="par">0</span></div>
       </div>
     </header>
 
-    <aside class="target-card" aria-label="Target shadow">
-      <div class="card-head">
-        <span class="card-label" id="target-label">Target</span>
-        <span class="score" id="score-value">0%</span>
-      </div>
-      <canvas id="target-canvas" width="1" height="1"></canvas>
-      <p class="loading-text">Loading puzzle…</p>
-      <div class="meter"><div class="meter-fill" id="meter-fill"></div></div>
-      <div class="legend">
-        <span><i class="dot dot-target"></i>Target</span>
-        <span><i class="dot dot-player"></i>Yours</span>
-      </div>
-    </aside>
+    <div class="match hud">
+      <div class="match-row"><span class="label">Match</span><span class="value" id="match-value">0%</span></div>
+      <div class="bar"><i id="match-bar"></i></div>
+    </div>
 
-    <footer class="hud hud-bottom">
-      <div class="selection-pill" id="selection-pill" aria-live="polite">
-        <span class="swatch" id="selection-swatch"></span>
-        <span id="selection-label">Tap a shape to select it</span>
+    <p class="tip hud" id="tip"></p>
+
+    <footer class="toolbar hud">
+      <div class="segmented" role="group" aria-label="Tool">
+        <button id="tool-build" class="active" aria-pressed="true">Build</button>
+        <button id="tool-erase" aria-pressed="false">Erase</button>
       </div>
-      <div class="controls">
-        <button class="control" id="rotate-left" aria-label="Rotate left" title="Rotate left (Q)" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 1.5 7" /><path d="M4 4v5h5" /></svg>
+      <div class="layer" role="group" aria-label="Build layer">
+        <button class="icon-button" id="layer-down" aria-label="Lower layer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
-        <button class="control" id="rotate-right" aria-label="Rotate right" title="Rotate right (E)" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8 8 0 1 0-1.5 7" /><path d="M20 4v5h-5" /></svg>
+        <span class="layer-label"><span class="label">Layer</span><span class="value" id="layer-value">1</span></span>
+        <button class="icon-button" id="layer-up" aria-label="Raise layer">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
         </button>
-        <button class="control control-text" id="tip" title="Tip over (T)" disabled>Tip</button>
-        <button class="control control-text" id="reset" title="Reset puzzle">Reset</button>
+      </div>
+      <div class="actions">
+        <button class="icon-button" id="undo" aria-label="Undo" title="Undo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+        </button>
+        <button class="icon-button" id="hint" aria-label="Hint" title="Hint">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z" /></svg>
+        </button>
+        <button class="icon-button" id="reset" aria-label="Reset" title="Reset">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6" /><path d="M4 4v4h4" /></svg>
+        </button>
       </div>
     </footer>
 
-    <div class="modal" id="modal" hidden>
-      <div class="modal-card" role="dialog" aria-labelledby="modal-title">
-        <h2 id="modal-title"></h2>
-        <p class="modal-detail" id="modal-detail"></p>
-        <div class="result-stats" id="modal-stats" hidden>
-          <div><span class="stat-value" id="stat-moves">0</span><span class="stat-label">Moves</span></div>
-          <div><span class="stat-value" id="stat-time">0:00</span><span class="stat-label">Time</span></div>
-          <div><span class="stat-value" id="stat-streak">0</span><span class="stat-label">Streak</span></div>
+    <!-- Home -->
+    <section class="screen" id="home-screen">
+      <div class="panel home-panel">
+        <span class="mark" aria-hidden="true"><i></i></span>
+        <h1 class="brand">ShadowCraft</h1>
+        <p class="tagline">Shape the shadow. Solve the puzzle.</p>
+        <button class="menu-card" id="open-campaign">
+          <span class="card-title">Campaign</span>
+          <span class="card-sub" id="campaign-sub">15 levels · 3 chapters</span>
+        </button>
+        <button class="menu-card" id="open-daily">
+          <span class="card-title">Daily Challenge</span>
+          <span class="card-sub" id="daily-sub">A new structure every day</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Level select -->
+    <section class="screen" id="levels-screen" hidden>
+      <div class="panel levels-panel">
+        <div class="panel-head">
+          <button class="icon-button" id="levels-back" aria-label="Back">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          </button>
+          <h2>Campaign</h2>
+          <span class="total-stars" id="total-stars"></span>
+        </div>
+        <div class="chapters" id="chapters"></div>
+      </div>
+    </section>
+
+    <!-- Completion / results -->
+    <div class="sheet-backdrop" id="complete" hidden>
+      <div class="sheet" role="dialog" aria-labelledby="complete-title">
+        <span class="eyebrow" id="complete-eyebrow"></span>
+        <h2 id="complete-title">Level complete</h2>
+        <div class="stars" id="complete-stars"></div>
+        <p class="complete-detail" id="complete-detail"></p>
+        <div class="result-stats" id="result-stats" hidden>
+          <div><span class="value" id="stat-moves">0</span><span class="label">Moves</span></div>
+          <div><span class="value" id="stat-time">0:00</span><span class="label">Time</span></div>
+          <div><span class="value" id="stat-streak">0</span><span class="label">Streak</span></div>
         </div>
         <ol class="leaderboard" id="leaderboard"></ol>
-        <p class="modal-status" id="modal-status" aria-live="polite"></p>
-        <div class="modal-actions">
-          <button class="secondary" id="retry" hidden>Retry</button>
-          <button class="secondary" id="close-modal">Close</button>
-          <button class="primary" id="play-again" hidden>Play again</button>
+        <p class="status" id="complete-status" aria-live="polite"></p>
+        <div class="sheet-actions">
+          <button class="secondary" id="complete-secondary">Levels</button>
+          <button class="secondary" id="complete-retry" hidden>Retry</button>
+          <button class="primary" id="complete-primary">Next level</button>
         </div>
       </div>
     </div>
