@@ -1,30 +1,21 @@
-import { navigateTo, context, requestExpandedMode } from '@devvit/web/client';
+import { context, requestExpandedMode } from '@devvit/web/client';
+import { isDateKey, puzzleNumber, utcDateKey } from '../shared/puzzle';
 
-const docsLink = document.getElementById('docs-link') as HTMLDivElement;
-const playtestLink = document.getElementById('playtest-link') as HTMLDivElement;
-const discordLink = document.getElementById('discord-link') as HTMLDivElement;
-const startButton = document.getElementById('start-button') as HTMLButtonElement;
+const startButton = document.getElementById('start-button');
+const puzzleLabel = document.getElementById('puzzle-label');
 
-startButton.addEventListener('click', (e) => {
-  requestExpandedMode(e, 'game');
+startButton?.addEventListener('click', (event) => {
+  requestExpandedMode(event, 'game');
 });
 
-docsLink.addEventListener('click', () => {
-  navigateTo('https://developers.reddit.com/docs');
-});
-
-playtestLink.addEventListener('click', () => {
-  navigateTo('https://www.reddit.com/r/Devvit');
-});
-
-discordLink.addEventListener('click', () => {
-  navigateTo('https://discord.com/invite/R7yu2wh9Qz');
-});
-
-const titleElement = document.getElementById('title') as HTMLHeadingElement;
-
-function init() {
-  titleElement.textContent = `Hey ${context.username ?? 'user'} 👋`;
+// Daily posts carry their puzzle date; fall back to today's UTC puzzle.
+function postPuzzleDate(): unknown {
+  try {
+    return context.postData?.puzzleDate;
+  } catch {
+    return undefined; // context is unavailable outside Reddit
+  }
 }
-
-init();
+const postDate = postPuzzleDate();
+const date = isDateKey(postDate) ? postDate : utcDateKey();
+if (puzzleLabel) puzzleLabel.textContent = `Daily puzzle #${puzzleNumber(date)}`;
