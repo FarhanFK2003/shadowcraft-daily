@@ -1259,3 +1259,102 @@ button[hidden] {
   stroke-width: 0.35;
   stroke-linejoin: round;
 }
+
+/* ============================================================ Sound ==== */
+
+.sound-button .icon-muted,
+.sound-button.muted .icon-sound {
+  display: none;
+}
+
+.sound-button.muted .icon-muted {
+  display: block;
+}
+
+.home-head .sound-button {
+  margin-left: auto;
+}
+
+.sound-panel {
+  position: fixed;
+  z-index: 30;
+  width: 220px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  background-color: var(--panel);
+  background-image: var(--grain);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 30px rgba(32, 33, 36, 0.1);
+  animation: fade 0.15s ease;
+}
+
+.sound-panel[hidden] {
+  display: none;
+}
+
+.sound-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.sound-row + .sound-row {
+  border-top: 1px solid var(--line);
+}
+
+/* Small switch built from the native checkbox. */
+.switch {
+  appearance: none;
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--line-strong);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.switch:checked {
+  background: var(--ink);
+}
+
+.switch:checked::after {
+  transform: translateX(16px);
+}
+
+.switch:focus-visible,
+.volume-row input:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.volume-row input {
+  width: 110px;
+  accent-color: var(--ink);
+}
+
+.volume-row input:disabled {
+  opacity: 0.4;
+}
+
+.title-block .eyebrow {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -26,6 +26,7 @@
         <div class="metric"><dt class="label">Par</dt><dd class="value" id="par">0</dd></div>
         <div class="metric" id="blocks-metric" hidden><dt class="label">Blocks</dt><dd class="value" id="blocks">0</dd></div>
       </dl>
+      <button class="icon-button sound-button" id="sound-button-game" aria-label="Sound settings" title="Sound" aria-haspopup="dialog"><svg class="icon-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" /><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5" /><path d="M18 7a7 7 0 0 1 0 10" /></svg><svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" /><path d="M16 10l4.5 4.5M20.5 10L16 14.5" /></svg></button>
     </header>
 
     <aside class="walls hud" aria-label="Shadow match">
@@ -97,6 +98,7 @@
           <span class="wordmark">ShadowCraft</span>
           <span class="tagline">Build in three dimensions. Solve in two.</span>
         </div>
+        <button class="icon-button sound-button" id="sound-button-home" aria-label="Sound settings" title="Sound" aria-haspopup="dialog"><svg class="icon-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" /><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5" /><path d="M18 7a7 7 0 0 1 0 10" /></svg><svg class="icon-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5H4z" /><path d="M16 10l4.5 4.5M20.5 10L16 14.5" /></svg></button>
       </header>
 
       <nav class="home-nav" id="home-nav" aria-label="Main menu">
@@ -175,6 +177,18 @@
         <p class="board-status" id="daily-board-status"></p>
       </div>
     </section>
+
+    <!-- ========================================================== Sound -->
+    <div class="sound-panel" id="sound-panel" role="dialog" aria-label="Sound" hidden>
+      <label class="sound-row">
+        <span>Sound effects</span>
+        <input class="switch" type="checkbox" id="sound-enabled" />
+      </label>
+      <label class="sound-row volume-row">
+        <span>Volume</span>
+        <input type="range" id="sound-volume" min="0" max="100" step="5" />
+      </label>
+    </div>
 
     <!-- ===================================================== Completion -->
     <div class="sheet-backdrop" id="complete" hidden>

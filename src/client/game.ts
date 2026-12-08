@@ -1,5 +1,6 @@
 import { showToast } from '@devvit/web/client';
 import { createShadowScene } from './scene';
+import { getAudioPrefs, initAudio, playSound, setSoundEnabled, setVolume } from './audio';
 import { fetchCampaign, fetchLeaderboard, fetchPuzzle, submitCampaign, submitResult } from './api';
 import { generateDailyPuzzle, puzzleNumber, utcDateKey } from '../shared/daily';
 import type { LeaderboardResponse, PlayerResult, StreakInfo } from '../shared/api';
@@ -106,6 +107,11 @@ const el = {
   rotateLeft: requireElement('rotate-left', HTMLButtonElement),
   rotateRight: requireElement('rotate-right', HTMLButtonElement),
   resetView: requireElement('reset-view', HTMLButtonElement),
+  soundHome: requireElement('sound-button-home', HTMLButtonElement),
+  soundGame: requireElement('sound-button-game', HTMLButtonElement),
+  soundPanel: requireElement('sound-panel', HTMLDivElement),
+  soundEnabled: requireElement('sound-enabled', HTMLInputElement),
+  soundVolume: requireElement('sound-volume', HTMLInputElement),
 };
 
 const view = createShadowScene(el.canvas);
@@ -220,10 +226,12 @@ function perform(action: Hint): void {
   if (!session || solved) return;
   if (action.type === 'add' && atBlockLimit()) {
     flashLimit();
+    playSound('limit');
     return;
   }
   apply(action, true);
-  refresh();
+  playSound(action.type === 'add' ? 'place' : 'remove');
+  refresh(true);
   checkSolved();
 }
 
@@ -232,6 +240,7 @@ function undo(): void {
   if (!last || solved) return;
   apply({ type: last.type === 'add' ? 'remove' : 'add', voxel: last.voxel }, false);
   moves = Math.max(0, moves - 1);
+  playSound('undo');
   refresh();
 }
 
@@ -243,14 +252,29 @@ function hint(): void {
   if (!session || solved) return;
   const next = nextHint(session.puzzle, currentVoxels());
   if (!next) return;
+  playSound('hint');
   if (next.type === 'add' && next.voxel.y !== layer) setLayer(next.voxel.y);
   setTool(next.type === 'add' ? 'build' : 'erase');
   view.showHint(next.voxel, next.type === 'remove');
 }
 
-function refresh(): void {
+/** Last evaluation, so feedback sounds react only to changes the player made. */
+let lastScore = 0;
+let lastWalls = { front: false, side: false };
+
+function refresh(feedback = false): void {
   if (!session) return;
   const evaluation = evaluate(session.puzzle, currentVoxels());
+  const walls = {
+    front: evaluation.front.missing.length === 0 && evaluation.front.extra.length === 0,
+    side: evaluation.side.missing.length === 0 && evaluation.side.extra.length === 0,
+  };
+  if (feedback && !evaluation.solved) {
+    if ((walls.front && !lastWalls.front) || (walls.side && !lastWalls.side)) playSound('wallMatch');
+    else if (evaluation.score > lastScore + 1e-9) playSound('improve');
+  }
+  lastScore = evaluation.score;
+  lastWalls = walls;
   view.showEvaluation(evaluation);
   const percent = Math.round(evaluation.score * 100);
   el.matchValue.textContent = `${percent}%`;
@@ -281,6 +305,7 @@ function checkSolved(): void {
   solved = true;
   view.showGhost(null, false);
   view.celebrate();
+  playSound('complete');
   window.setTimeout(() => (session?.dailyDate ? showDailyComplete() : showLevelComplete()), 900);
 }
 
@@ -306,10 +331,14 @@ function setLayer(next: number): void {
 }
 
 /** Resolves what a tap at the given point would do. */
+let lastPickHit = false;
+
 function actionAt(clientX: number, clientY: number): Hint | null {
+  lastPickHit = false;
   if (!session) return null;
   const picked = view.pick(clientX, clientY, layer, tool === 'build');
   if (!picked) return null;
+  lastPickHit = true;
   if (tool === 'erase') {
     return picked.kind === 'block' ? { type: 'remove', voxel: picked.voxel } : null;
   }
@@ -325,23 +354,39 @@ function actionAt(clientX: number, clientY: number): Hint | null {
   return { type: 'add', voxel };
 }
 
-el.build.addEventListener('click', () => setTool('build'));
-el.erase.addEventListener('click', () => setTool('erase'));
-el.layerDown.addEventListener('click', () => setLayer(layer - 1));
-el.layerUp.addEventListener('click', () => setLayer(layer + 1));
+/** Player-initiated tool and layer changes (with a click of feedback). */
+function chooseTool(next: 'build' | 'erase'): void {
+  if (tool !== next) playSound('select');
+  setTool(next);
+}
+
+function stepLayer(delta: number): void {
+  const before = layer;
+  setLayer(layer + delta);
+  if (layer !== before) playSound('layer');
+}
+
+el.build.addEventListener('click', () => chooseTool('build'));
+el.erase.addEventListener('click', () => chooseTool('erase'));
+el.layerDown.addEventListener('click', () => stepLayer(-1));
+el.layerUp.addEventListener('click', () => stepLayer(1));
 el.undo.addEventListener('click', undo);
 el.hint.addEventListener('click', hint);
-el.reset.addEventListener('click', reset);
+el.reset.addEventListener('click', () => {
+  if (!session || moves === 0) return reset();
+  playSound('reset');
+  reset();
+});
 
 window.addEventListener('keydown', (event) => {
   if (document.body.dataset.screen !== 'play') return;
-  if (event.key === 'b' || event.key === 'B') setTool('build');
-  else if (event.key === 'e' || event.key === 'E') setTool('erase');
+  if (event.key === 'b' || event.key === 'B') chooseTool('build');
+  else if (event.key === 'e' || event.key === 'E') chooseTool('erase');
   else if (event.key === 'ArrowLeft') el.rotateLeft.click();
   else if (event.key === 'ArrowRight') el.rotateRight.click();
   else if (event.key === 'v' || event.key === 'V') el.resetView.click();
-  else if (event.key === 'ArrowUp') setLayer(layer + 1);
-  else if (event.key === 'ArrowDown') setLayer(layer - 1);
+  else if (event.key === 'ArrowUp') stepLayer(1);
+  else if (event.key === 'ArrowDown') stepLayer(-1);
   else if ((event.key === 'z' || event.key === 'Z') && (event.ctrlKey || event.metaKey)) undo();
 });
 
@@ -353,7 +398,8 @@ window.addEventListener('keydown', (event) => {
 // both: once the pointer travels past the tolerance it can no longer act.
 const TAP_TOLERANCE_PX = 8;
 const ORBIT_SPEED = 0.009;
-type Press = { id: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean };
+type Press = { id: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean; turned: number };
+const ORBIT_TICK = Math.PI / 4;
 let press: Press | null = null;
 let extraPointers = 0;
 
@@ -364,7 +410,7 @@ el.canvas.addEventListener('pointerdown', (event) => {
     if (press) press.dragging = true;
     return;
   }
-  press = { id: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, dragging: false };
+  press = { id: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, dragging: false, turned: 0 };
   el.canvas.setPointerCapture(event.pointerId);
 });
 
@@ -376,8 +422,14 @@ el.canvas.addEventListener('pointermove', (event) => {
       el.canvas.classList.add('orbiting');
     }
     if (press.dragging && extraPointers === 0) {
-      view.orbitBy(-(event.clientX - press.lastX) * ORBIT_SPEED, (event.clientY - press.lastY) * ORBIT_SPEED * 0.7);
+      const turn = -(event.clientX - press.lastX) * ORBIT_SPEED;
+      view.orbitBy(turn, (event.clientY - press.lastY) * ORBIT_SPEED * 0.7);
       updateViewButton();
+      press.turned += Math.abs(turn);
+      if (press.turned >= ORBIT_TICK) {
+        press.turned %= ORBIT_TICK;
+        playSound('rotate');
+      }
     }
     press.lastX = event.clientX;
     press.lastY = event.clientY;
@@ -398,6 +450,7 @@ function endPress(event: PointerEvent): void {
   if (!wasTap || document.body.dataset.screen !== 'play') return;
   const action = actionAt(event.clientX, event.clientY);
   if (action) perform(action);
+  else if (lastPickHit && !solved) playSound('invalid');
   if (event.pointerType === 'mouse') preview(event.clientX, event.clientY);
 }
 
@@ -409,14 +462,17 @@ function updateViewButton(): void {
 }
 
 el.rotateLeft.addEventListener('click', () => {
+  playSound('rotate');
   view.rotateStep(-1);
   updateViewButton();
 });
 el.rotateRight.addEventListener('click', () => {
+  playSound('rotate');
   view.rotateStep(1);
   updateViewButton();
 });
 el.resetView.addEventListener('click', () => {
+  playSound('rotate');
   view.resetView();
   updateViewButton();
 });
@@ -445,6 +501,7 @@ function showScreen(name: ScreenName): void {
   el.levels.hidden = name !== 'levels';
   el.dailyScreen.hidden = name !== 'daily';
   el.complete.hidden = true;
+  closeSoundPanel();
   // Menus slowly turn the scene; gameplay returns to the default view.
   // Only the home showcase turns; the daily preview holds the isometric view.
   view.setAutoRotate(name === 'home' || name === 'levels');
@@ -751,6 +808,7 @@ async function submitDaily(date: string, finalMoves: number, finalVoxels: Voxel[
 function showDailyComplete(): void {
   if (!session?.dailyDate) return;
   const stars = starsFor(moves, session.par);
+  if (stars === 3) playSound('threeStars', 250);
   openSheet(
     `Daily challenge · #${puzzleNumber(session.dailyDate)}`,
     stars === 3 ? 'Perfect projection' : 'Shadows matched',
@@ -793,6 +851,9 @@ function showLevelComplete(): void {
     (best !== undefined ? (newBest ? ' · new best' : ` · best ${best}`) : '') +
     (stars < 3 ? ' · three stars at par' : '');
   openSheet(`Level ${level.id} · ${level.title}`, stars === 3 ? 'Perfect projection' : 'Level complete', stars, detail);
+  if (stars === 3) playSound('threeStars', 250);
+  // First clear opens the next level.
+  if (best === undefined && LEVELS.some((l) => l.id === level.id + 1)) playSound('unlock', stars === 3 ? 1150 : 400);
   const next = LEVELS.find((l) => l.id === level.id + 1);
   el.completePrimary.textContent = next ? 'Next level' : 'All levels';
   el.completePrimary.onclick = () => (next ? startLevel(next) : showScreen('levels'));
@@ -821,6 +882,62 @@ el.continueButton.addEventListener('click', () => {
   const next = LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
   if (next) startLevel(next);
 });
+
+// ---------------------------------------------------------------------------
+// Sound settings
+// ---------------------------------------------------------------------------
+
+function renderSoundControls(): void {
+  const prefs = getAudioPrefs();
+  el.soundEnabled.checked = prefs.enabled;
+  el.soundVolume.value = String(Math.round(prefs.volume * 100));
+  el.soundVolume.disabled = !prefs.enabled;
+  for (const button of [el.soundHome, el.soundGame]) {
+    button.classList.toggle('muted', !prefs.enabled || prefs.volume === 0);
+    button.setAttribute('aria-expanded', String(!el.soundPanel.hidden));
+  }
+}
+
+function closeSoundPanel(): void {
+  if (el.soundPanel.hidden) return;
+  el.soundPanel.hidden = true;
+  renderSoundControls();
+}
+
+function toggleSoundPanel(anchor: HTMLElement): void {
+  if (!el.soundPanel.hidden) return closeSoundPanel();
+  const rect = anchor.getBoundingClientRect();
+  el.soundPanel.style.top = `${rect.bottom + 8}px`;
+  el.soundPanel.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+  el.soundPanel.hidden = false;
+  renderSoundControls();
+}
+
+el.soundHome.addEventListener('click', () => toggleSoundPanel(el.soundHome));
+el.soundGame.addEventListener('click', () => toggleSoundPanel(el.soundGame));
+el.soundEnabled.addEventListener('change', () => {
+  setSoundEnabled(el.soundEnabled.checked);
+  renderSoundControls();
+  playSound('select');
+});
+el.soundVolume.addEventListener('input', () => {
+  setVolume(Number(el.soundVolume.value) / 100);
+  renderSoundControls();
+});
+// Preview the new level once the slider is released.
+el.soundVolume.addEventListener('change', () => playSound('place'));
+document.addEventListener('pointerdown', (event) => {
+  const target = event.target;
+  if (el.soundPanel.hidden || !(target instanceof Node)) return;
+  if (el.soundPanel.contains(target) || el.soundHome.contains(target) || el.soundGame.contains(target)) return;
+  closeSoundPanel();
+});
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeSoundPanel();
+});
+
+initAudio();
+renderSoundControls();
 
 // ---------------------------------------------------------------------------
 // Boot
