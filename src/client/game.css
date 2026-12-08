@@ -1344,6 +1344,10 @@ button[hidden] {
   outline-offset: 2px;
 }
 
+.sound-panel {
+  width: 248px;
+}
+
 .volume-row input {
   width: 110px;
   accent-color: var(--ink);

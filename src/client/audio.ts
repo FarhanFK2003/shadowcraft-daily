@@ -22,7 +22,8 @@ export type SoundName =
   | 'threeStars'
   | 'unlock';
 
-export type AudioPrefs = { enabled: boolean; volume: number };
+export type AudioPrefs = { enabled: boolean; volume: number; musicEnabled: boolean; musicVolume: number };
+export type MusicScene = 'menu' | 'play';
 
 const STORAGE_KEY = 'shadowcraft:audio:v1';
 const MAX_VOICES = 8;
@@ -47,22 +48,30 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let noise: AudioBuffer | null = null;
 let voices = 0;
+// Declared before `prefs` so loadPrefs() never reads it uninitialised.
+const DEFAULT_PREFS: AudioPrefs = { enabled: true, volume: 0.7, musicEnabled: true, musicVolume: 0.22 };
 let prefs: AudioPrefs = loadPrefs();
 const lastPlayed = new Map<SoundName, number>();
 
 function loadPrefs(): AudioPrefs {
+  const prefs = { ...DEFAULT_PREFS };
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
-    if (typeof parsed === 'object' && parsed !== null && 'enabled' in parsed && 'volume' in parsed) {
-      const { enabled, volume } = parsed;
-      if (typeof enabled === 'boolean' && typeof volume === 'number' && volume >= 0 && volume <= 1) {
-        return { enabled, volume };
-      }
-    }
+    if (typeof parsed !== 'object' || parsed === null) return prefs;
+    const read = (key: string): unknown => Reflect.get(parsed, key);
+    const level = (value: unknown): value is number => typeof value === 'number' && value >= 0 && value <= 1;
+    const enabled = read('enabled');
+    const volume = read('volume');
+    const musicEnabled = read('musicEnabled');
+    const musicVolume = read('musicVolume');
+    if (typeof enabled === 'boolean') prefs.enabled = enabled;
+    if (level(volume)) prefs.volume = volume;
+    if (typeof musicEnabled === 'boolean') prefs.musicEnabled = musicEnabled;
+    if (level(musicVolume)) prefs.musicVolume = musicVolume;
   } catch {
     // Storage may be unavailable inside the Reddit iframe; use defaults.
   }
-  return { enabled: true, volume: 0.7 };
+  return prefs;
 }
 
 function savePrefs(): void {
@@ -100,7 +109,9 @@ function unlock(): void {
     noise = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = noise.getChannelData(0);
     for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
-  } catch {
+    setupMusic(ctx);
+  } catch (error) {
+    console.warn('Audio unavailable:', error);
     ctx = null;
     master = null;
   }
@@ -111,6 +122,181 @@ export function initAudio(): void {
   const gesture = (): void => unlock();
   window.addEventListener('pointerdown', gesture, { capture: true, passive: true });
   window.addEventListener('keydown', gesture, { capture: true, passive: true });
+}
+
+// ---------------------------------------------------------------------------
+// Ambient music: an original generative piece, synthesized live
+// ---------------------------------------------------------------------------
+//
+// Four slow chords (Cmaj9, Am9, Fmaj7#11, G6sus) of detuned sine/triangle
+// pads through a gently breathing low-pass filter, with sparse pentatonic
+// glints and a soft echo. Long attacks and releases overlap between chords,
+// so the 36-second cycle loops without a seam. Music has its own bus straight
+// to the output, separate from the effects bus and its compressor.
+
+const CHORD_SECONDS = 9;
+const CHORDS: number[][] = [
+  [130.81, 196.0, 329.63, 493.88],
+  [110.0, 164.81, 261.63, 392.0],
+  [87.31, 130.81, 220.0, 329.63],
+  [98.0, 146.83, 220.0, 293.66],
+];
+/** [offset in seconds, frequency] — identical every cycle. */
+const GLINTS: [number, number][][] = [
+  [[2.5, 659.25], [6.2, 783.99]],
+  [[4.0, 523.25]],
+  [[1.8, 880.0], [5.6, 659.25]],
+  [[3.4, 587.33]],
+];
+
+let musicBus: GainNode | null = null;
+let musicInput: BiquadFilterNode | null = null;
+let musicEcho: GainNode | null = null;
+let musicTimer: number | null = null;
+let nextChordAt = 0;
+let chordIndex = 0;
+let musicScene: MusicScene = 'menu';
+let duckUntil = 0;
+
+function setupMusic(audio: AudioContext): void {
+  musicBus = audio.createGain();
+  musicBus.gain.value = 0;
+  musicBus.connect(audio.destination);
+
+  // Warm, slowly breathing low-pass shared by every pad voice.
+  musicInput = audio.createBiquadFilter();
+  musicInput.type = 'lowpass';
+  musicInput.frequency.value = 1300;
+  musicInput.Q.value = 0.4;
+  const lfo = audio.createOscillator();
+  const depth = audio.createGain();
+  lfo.frequency.value = 0.045;
+  depth.gain.value = 380;
+  lfo.connect(depth);
+  depth.connect(musicInput.frequency);
+  lfo.start();
+  musicInput.connect(musicBus);
+
+  // Soft echo for the glints.
+  const delay = audio.createDelay(2);
+  delay.delayTime.value = 0.48;
+  const feedback = audio.createGain();
+  feedback.gain.value = 0.32;
+  const tone = audio.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.value = 2200;
+  musicEcho = audio.createGain();
+  musicEcho.gain.value = 0.5;
+  musicEcho.connect(delay);
+  delay.connect(tone);
+  tone.connect(feedback);
+  feedback.connect(delay);
+  tone.connect(musicBus);
+
+  document.addEventListener('visibilitychange', () => applyMusicGain(document.hidden ? 0.3 : 1.5));
+  if (prefs.musicEnabled) startMusic();
+}
+
+function musicTarget(): number {
+  if (!prefs.musicEnabled || document.hidden) return 0;
+  const scene = musicScene === 'play' ? 0.7 : 1;
+  const duck = performance.now() < duckUntil ? 0.35 : 1;
+  return prefs.musicVolume * scene * duck;
+}
+
+/** Smoothly moves the music level; `seconds` is the approximate fade time. */
+function applyMusicGain(seconds = 1.2): void {
+  if (!ctx || !musicBus) return;
+  musicBus.gain.cancelScheduledValues(ctx.currentTime);
+  musicBus.gain.setTargetAtTime(musicTarget(), ctx.currentTime, seconds / 3);
+}
+
+function pad(frequency: number, start: number, level: number): void {
+  if (!ctx || !musicInput) return;
+  const end = start + CHORD_SECONDS + 1;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, start);
+  env.gain.linearRampToValueAtTime(level, start + 2.8);
+  env.gain.setValueAtTime(level, end);
+  env.gain.linearRampToValueAtTime(0.0001, end + 3.5);
+  env.connect(musicInput);
+  // Two slightly detuned voices give the pad its slow shimmer.
+  const voices: { type: OscillatorType; detune: number }[] = [
+    { type: 'sine', detune: -5 },
+    { type: 'triangle', detune: 6 },
+  ];
+  for (const voice of voices) {
+    const osc = ctx.createOscillator();
+    osc.type = voice.type;
+    osc.frequency.value = frequency;
+    osc.detune.value = voice.detune;
+    osc.connect(env);
+    osc.start(start);
+    osc.stop(end + 3.6);
+  }
+}
+
+function glint(frequency: number, start: number): void {
+  if (!ctx || !musicInput || !musicEcho) return;
+  const osc = ctx.createOscillator();
+  const env = ctx.createGain();
+  osc.frequency.value = frequency;
+  env.gain.setValueAtTime(0.0001, start);
+  env.gain.exponentialRampToValueAtTime(0.045, start + 0.03);
+  env.gain.exponentialRampToValueAtTime(0.0001, start + 2.4);
+  osc.connect(env);
+  env.connect(musicInput);
+  env.connect(musicEcho);
+  osc.start(start);
+  osc.stop(start + 2.5);
+}
+
+function scheduleMusic(): void {
+  if (!ctx || ctx.state !== 'running') return;
+  if (nextChordAt < ctx.currentTime) nextChordAt = ctx.currentTime + 0.1;
+  while (nextChordAt < ctx.currentTime + 2.5) {
+    const notes = CHORDS[chordIndex] ?? [];
+    notes.forEach((f, i) => pad(f, nextChordAt, i === 0 ? 0.07 : 0.045));
+    for (const [offset, f] of GLINTS[chordIndex] ?? []) glint(f, nextChordAt + offset);
+    const log: unknown = Reflect.get(window, '__scAudioLog');
+    if (Array.isArray(log)) log.push(`music:${chordIndex}`);
+    nextChordAt += CHORD_SECONDS;
+    chordIndex = (chordIndex + 1) % CHORDS.length;
+  }
+}
+
+function startMusic(): void {
+  if (!ctx || musicTimer !== null) return;
+  nextChordAt = ctx.currentTime + 0.1;
+  scheduleMusic();
+  musicTimer = window.setInterval(scheduleMusic, 500);
+  applyMusicGain(2.5);
+}
+
+function stopMusic(): void {
+  applyMusicGain(0.8);
+  if (musicTimer !== null) window.clearInterval(musicTimer);
+  musicTimer = null;
+}
+
+export function setMusicEnabled(enabled: boolean): void {
+  prefs = { ...prefs, musicEnabled: enabled };
+  savePrefs();
+  if (enabled) startMusic();
+  else stopMusic();
+}
+
+export function setMusicVolume(volume: number): void {
+  prefs = { ...prefs, musicVolume: Math.min(1, Math.max(0, volume)) };
+  savePrefs();
+  applyMusicGain(0.3);
+}
+
+/** Music sits slightly lower during play; the change is a slow fade, never a restart. */
+export function setMusicScene(scene: MusicScene): void {
+  if (scene === musicScene) return;
+  musicScene = scene;
+  applyMusicGain(1.8);
 }
 
 export function getAudioPrefs(): AudioPrefs {
@@ -280,6 +466,11 @@ export function playSound(name: SoundName, delayMs = 0): void {
   const gap = MIN_GAP[name] ?? 50;
   if (now - (lastPlayed.get(name) ?? -Infinity) < gap || voices >= MAX_VOICES) return;
   lastPlayed.set(name, now);
+  if (name === 'complete' || name === 'threeStars') {
+    duckUntil = now + 2400;
+    applyMusicGain(0.3);
+    window.setTimeout(() => applyMusicGain(2), 2450);
+  }
   try {
     const duration = RECIPES[name]();
     voices++;

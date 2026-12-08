@@ -17,7 +17,7 @@ One wall shows width, the other shows depth, and neither tells the whole story. 
 - **Daily leaderboard and streaks,** ranked by fewest moves, then fastest time.
 - **Server-side validation.** Every daily and campaign result is re-checked on the server before it is saved to Redis.
 - **Automatic daily posts.** A scheduled task publishes one "ShadowCraft #N" post per day.
-- **Synthesized sound effects** with an on/off switch and volume control.
+- **Synthesized sound effects and optional ambient music,** each with its own on/off switch and volume.
 
 ## How to play
 
@@ -48,7 +48,7 @@ A press either acts or rotates the camera, never both: once a press moves more t
 | Language | TypeScript 6 (strict, project references) |
 | Build | Vite 8 with the Devvit Vite plugin |
 | Quality | ESLint 10 with typescript-eslint, Prettier |
-| Audio | Web Audio API (no audio files) |
+| Audio | Web Audio API: synthesized effects and a generative ambient score (no audio files) |
 
 ## Architecture
 
@@ -58,7 +58,7 @@ src/
     splash.*     Lightweight feed preview (no Three.js)
     game.*       Expanded view: screens, HUD, input, completion
     scene.ts     Three.js room, lights, wall overlays, picking, orbit camera
-    audio.ts     Synthesized sound effects and sound settings
+    audio.ts     Synthesized sound effects, ambient music and sound settings
     progress.ts  Local campaign progress
     api.ts       Typed fetch helpers
   shared/   Pure TypeScript used by both client and server
@@ -124,7 +124,7 @@ npm run prettier     # format the repository
 - Built with [Devvit](https://developers.reddit.com/) by Reddit. The project started from Reddit's Devvit Three.js starter template (BSD-3-Clause; see `LICENSE`).
 - [Three.js](https://threejs.org/) (MIT), including `RoundedBoxGeometry` and `RoomEnvironment` from its examples.
 - [Hono](https://hono.dev/) (MIT), [Vite](https://vite.dev/) (MIT), [TypeScript](https://www.typescriptlang.org/) (Apache-2.0), [ESLint](https://eslint.org/) (MIT), [Prettier](https://prettier.io/) (MIT).
-- All sound effects are synthesized at runtime with the Web Audio API. The ShadowCraft mark and app icon are original SVG artwork made for this project. No third-party audio, image or font files are included; text uses the device's system fonts.
+- All sound effects and the ambient music are original and synthesized at runtime with the Web Audio API; the music is a slow four-chord generative piece written for ShadowCraft. The ShadowCraft mark and app icon are original SVG artwork made for this project. No third-party audio, image or font files are included; text uses the device's system fonts.
 
 ## License
 

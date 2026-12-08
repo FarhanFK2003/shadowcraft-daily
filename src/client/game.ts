@@ -1,6 +1,15 @@
 import { showToast } from '@devvit/web/client';
 import { createShadowScene } from './scene';
-import { getAudioPrefs, initAudio, playSound, setSoundEnabled, setVolume } from './audio';
+import {
+  getAudioPrefs,
+  initAudio,
+  playSound,
+  setMusicEnabled,
+  setMusicScene,
+  setMusicVolume,
+  setSoundEnabled,
+  setVolume,
+} from './audio';
 import { fetchCampaign, fetchLeaderboard, fetchPuzzle, submitCampaign, submitResult } from './api';
 import { generateDailyPuzzle, puzzleNumber, utcDateKey } from '../shared/daily';
 import type { LeaderboardResponse, PlayerResult, StreakInfo } from '../shared/api';
@@ -112,6 +121,8 @@ const el = {
   soundPanel: requireElement('sound-panel', HTMLDivElement),
   soundEnabled: requireElement('sound-enabled', HTMLInputElement),
   soundVolume: requireElement('sound-volume', HTMLInputElement),
+  musicEnabled: requireElement('music-enabled', HTMLInputElement),
+  musicVolume: requireElement('music-volume', HTMLInputElement),
 };
 
 const view = createShadowScene(el.canvas);
@@ -502,6 +513,7 @@ function showScreen(name: ScreenName): void {
   el.dailyScreen.hidden = name !== 'daily';
   el.complete.hidden = true;
   closeSoundPanel();
+  setMusicScene(name === 'play' ? 'play' : 'menu');
   // Menus slowly turn the scene; gameplay returns to the default view.
   // Only the home showcase turns; the daily preview holds the isometric view.
   view.setAutoRotate(name === 'home' || name === 'levels');
@@ -892,8 +904,13 @@ function renderSoundControls(): void {
   el.soundEnabled.checked = prefs.enabled;
   el.soundVolume.value = String(Math.round(prefs.volume * 100));
   el.soundVolume.disabled = !prefs.enabled;
+  el.musicEnabled.checked = prefs.musicEnabled;
+  el.musicVolume.value = String(Math.round(prefs.musicVolume * 100));
+  el.musicVolume.disabled = !prefs.musicEnabled;
+  const effectsOff = !prefs.enabled || prefs.volume === 0;
+  const musicOff = !prefs.musicEnabled || prefs.musicVolume === 0;
   for (const button of [el.soundHome, el.soundGame]) {
-    button.classList.toggle('muted', !prefs.enabled || prefs.volume === 0);
+    button.classList.toggle('muted', effectsOff && musicOff);
     button.setAttribute('aria-expanded', String(!el.soundPanel.hidden));
   }
 }
@@ -926,6 +943,14 @@ el.soundVolume.addEventListener('input', () => {
 });
 // Preview the new level once the slider is released.
 el.soundVolume.addEventListener('change', () => playSound('place'));
+el.musicEnabled.addEventListener('change', () => {
+  setMusicEnabled(el.musicEnabled.checked);
+  renderSoundControls();
+});
+el.musicVolume.addEventListener('input', () => {
+  setMusicVolume(Number(el.musicVolume.value) / 100);
+  renderSoundControls();
+});
 document.addEventListener('pointerdown', (event) => {
   const target = event.target;
   if (el.soundPanel.hidden || !(target instanceof Node)) return;
