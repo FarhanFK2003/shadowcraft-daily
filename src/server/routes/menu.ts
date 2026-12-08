@@ -1,8 +1,7 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
-import { context, reddit } from '@devvit/web/server';
+import { context } from '@devvit/web/server';
 import { createPost, recordDailyPost } from '../core/post';
-import { resetDailyForUser } from '../core/daily';
 import { utcDateKey } from '../../shared/daily';
 
 export const menu = new Hono();
@@ -47,15 +46,4 @@ menu.post('/example-form', async (c) => {
     },
     200
   );
-});
-
-// TEMPORARY moderator-only playtest helper: resets the caller's own daily
-// result for today (streak kept). Remove after daily-challenge testing.
-menu.post('/reset-my-daily', async (c) => {
-  const user = await reddit.getCurrentUsername();
-  if (!user) return c.json<UiResponse>({ showToast: 'Log in to reset.' }, 200);
-  const date = utcDateKey();
-  const removed = await resetDailyForUser(date, user);
-  console.log(`reset-my-daily ${JSON.stringify({ user, date, leaderboardMembersRemoved: removed })}`);
-  return c.json<UiResponse>({ showToast: `Daily ${date} reset for u/${user}` }, 200);
 });

@@ -234,13 +234,3 @@ export async function submitCampaign(
   if (previous === 0 || moves < previous) await redis.hSet(key, { [field]: String(moves) });
   return { ok: true, progress: await getCampaign(user) };
 }
-
-/**
- * TEMPORARY playtest helper: clears one user's daily result for one date
- * (result hash, timer start, their own leaderboard member). The streak hash
- * is intentionally kept. Remove once daily-challenge testing is complete.
- */
-export async function resetDailyForUser(date: string, user: string): Promise<number> {
-  await redis.del(keys.result(date, user), keys.start(date, user));
-  return redis.zRem(keys.leaderboard(date), [user]);
-}
