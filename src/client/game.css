@@ -377,6 +377,16 @@ button[hidden] {
   cursor: default;
 }
 
+.text-button {
+  margin-top: 2px;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .card-title {
   font-weight: 700;
 }

@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
 import { context } from '@devvit/web/server';
 import { createPost, recordDailyPost } from '../core/post';
-import { utcDateKey } from '../../shared/puzzle';
+import { utcDateKey } from '../../shared/daily';
 
 export const menu = new Hono();
 

@@ -1,25 +1,23 @@
 import { Hono } from 'hono';
 import { context, reddit } from '@devvit/web/server';
 import type {
+  CampaignResponse,
   ErrorResponse,
   LeaderboardResponse,
   PuzzleResponse,
   SubmitResponse,
 } from '../../shared/api';
+import { isDateKey, previousDateKey, puzzleNumber, utcDateKey } from '../../shared/daily';
 import {
-  isDateKey,
-  parseArrangement,
-  previousDateKey,
-  puzzleNumber,
-  utcDateKey,
-} from '../../shared/puzzle';
-import {
+  getCampaign,
   getLeaderboard,
   getResult,
   getStreak,
   markStarted,
+  submitCampaign,
   submitResult,
 } from '../core/daily';
+
 
 export const api = new Hono();
 
@@ -54,7 +52,8 @@ api.get('/puzzle', async (c) => {
         streak: { current: 0, longest: 0 },
       });
     }
-    await markStarted(date, username);
+    // The timer starts when the player opens the daily challenge (`?start=1`).
+    if (c.req.query('start') === '1') await markStarted(date, username);
     const [result, streak] = await Promise.all([
       getResult(date, username),
       getStreak(username, date),
@@ -85,17 +84,17 @@ api.post('/submit', async (c) => {
       return c.json<ErrorResponse>({ status: 'error', message: 'Malformed submission' }, 400);
     }
     const { date, moves } = body;
-    const arrangement = parseArrangement('arrangement' in body ? body.arrangement : null);
+    const voxels = 'voxels' in body ? body.voxels : null;
     // Allow yesterday's puzzle so a game started just before midnight UTC still counts.
     const today = utcDateKey();
     if (!isDateKey(date) || (date !== today && date !== previousDateKey(today))) {
       return c.json<ErrorResponse>({ status: 'error', message: 'Puzzle date is not active' }, 400);
     }
-    if (typeof moves !== 'number' || !arrangement) {
+    if (typeof moves !== 'number' || voxels === null) {
       return c.json<ErrorResponse>({ status: 'error', message: 'Malformed submission' }, 400);
     }
 
-    const outcome = await submitResult(username, date, moves, arrangement);
+    const outcome = await submitResult(username, date, moves, voxels);
     if (!outcome.ok) {
       return c.json<ErrorResponse>({ status: 'error', message: outcome.message }, outcome.status);
     }
@@ -121,6 +120,43 @@ api.get('/leaderboard', async (c) => {
     return c.json<LeaderboardResponse>(await getLeaderboard(date, username));
   } catch (error) {
     console.error('GET /api/leaderboard failed:', error);
+    return c.json<ErrorResponse>({ status: 'error', message: errorMessage(error) }, 500);
+  }
+});
+
+api.get('/campaign', async (c) => {
+  try {
+    const username = await reddit.getCurrentUsername();
+    const progress = username ? await getCampaign(username) : {};
+    return c.json<CampaignResponse>({ type: 'campaign', progress });
+  } catch (error) {
+    console.error('GET /api/campaign failed:', error);
+    return c.json<ErrorResponse>({ status: 'error', message: errorMessage(error) }, 500);
+  }
+});
+
+api.post('/campaign', async (c) => {
+  try {
+    const username = await reddit.getCurrentUsername();
+    if (!username) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'Log in to save progress' }, 401);
+    }
+    const body: unknown = await c.req.json().catch(() => null);
+    if (typeof body !== 'object' || body === null) {
+      return c.json<ErrorResponse>({ status: 'error', message: 'Malformed submission' }, 400);
+    }
+    const outcome = await submitCampaign(
+      username,
+      'levelId' in body ? body.levelId : null,
+      'moves' in body ? body.moves : null,
+      'voxels' in body ? body.voxels : null
+    );
+    if (!outcome.ok) {
+      return c.json<ErrorResponse>({ status: 'error', message: outcome.message }, 400);
+    }
+    return c.json<CampaignResponse>({ type: 'campaign', progress: outcome.progress });
+  } catch (error) {
+    console.error('POST /api/campaign failed:', error);
     return c.json<ErrorResponse>({ status: 'error', message: errorMessage(error) }, 500);
   }
 });

@@ -1,5 +1,5 @@
 import { reddit, redis } from '@devvit/web/server';
-import { puzzleNumber, utcDateKey } from '../../shared/puzzle';
+import { puzzleNumber, utcDateKey } from '../../shared/daily';
 
 const LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 const RECORD_TTL_SECONDS = 7 * 86_400;

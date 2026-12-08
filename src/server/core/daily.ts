@@ -5,15 +5,9 @@ import type {
   PlayerResult,
   StreakInfo,
 } from '../../shared/api';
-import {
-  START,
-  generatePuzzle,
-  isValidArrangement,
-  matchesSolution,
-  minMoves,
-  previousDateKey,
-  type Arrangement,
-} from '../../shared/puzzle';
+import { generateDailyPuzzle, previousDateKey } from '../../shared/daily';
+import { LEVELS } from '../../shared/levels';
+import { evaluate, parseVoxels, symmetricDifference, type Puzzle } from '../../shared/voxel';
 
 const DAY_SECONDS = 86_400;
 const DAILY_TTL_SECONDS = 45 * DAY_SECONDS;
@@ -30,7 +24,23 @@ const keys = {
   leaderboard: (date: string) => `sc:lb:${date}`,
   /** Hash: current, longest, lastDate. */
   streak: (user: string) => `sc:streak:${user}`,
+  /** Hash: campaign level id → best verified move count. */
+  campaign: (user: string) => `sc:campaign:${user}`,
 };
+
+/**
+ * Server-side verification of a finished structure: the submitted blocks must
+ * cast both target silhouettes exactly, and the claimed move count must be at
+ * least the provable minimum (optimal plan length and the edit distance from
+ * the starting blocks).
+ */
+function verify(puzzle: Puzzle, par: number, moves: number, voxelsInput: unknown): string | null {
+  const voxels = parseVoxels(voxelsInput, puzzle.size);
+  if (!voxels || !evaluate(puzzle, voxels).solved) return 'Submission does not match the target shadows';
+  const lowerBound = Math.max(par, symmetricDifference(puzzle.start, voxels));
+  if (!Number.isInteger(moves) || moves < lowerBound || moves > MAX_MOVES) return 'Invalid move count';
+  return null;
+}
 
 function toInt(value: string | undefined): number {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -114,15 +124,11 @@ export async function submitResult(
   user: string,
   date: string,
   moves: number,
-  arrangement: Arrangement
+  voxels: unknown
 ): Promise<SubmitOutcome> {
-  const solution = generatePuzzle(date);
-  if (!isValidArrangement(arrangement) || !matchesSolution(arrangement, solution)) {
-    return { ok: false, status: 400, message: 'Submission does not match the target shadow' };
-  }
-  if (!Number.isInteger(moves) || moves < minMoves(START, solution) || moves > MAX_MOVES) {
-    return { ok: false, status: 400, message: 'Invalid move count' };
-  }
+  const { puzzle, par } = generateDailyPuzzle(date);
+  const problem = verify(puzzle, par, moves, voxels);
+  if (problem) return { ok: false, status: 400, message: problem };
 
   const started = toInt((await redis.get(keys.start(date, user))) ?? undefined);
   if (!started) {
@@ -195,4 +201,36 @@ export async function getLeaderboard(
         ? toEntry(playerRank + 1, user, playerScore)
         : null,
   };
+}
+
+export async function getCampaign(user: string): Promise<Record<string, number>> {
+  const hash = await redis.hGetAll(keys.campaign(user));
+  const progress: Record<string, number> = {};
+  for (const level of LEVELS) {
+    const moves = toInt(hash[String(level.id)]);
+    if (moves > 0) progress[String(level.id)] = moves;
+  }
+  return progress;
+}
+
+export type CampaignOutcome =
+  | { ok: false; message: string }
+  | { ok: true; progress: Record<string, number> };
+
+/** Verifies a campaign solve and keeps the player's best move count per level. */
+export async function submitCampaign(
+  user: string,
+  levelId: unknown,
+  moves: unknown,
+  voxels: unknown
+): Promise<CampaignOutcome> {
+  const level = LEVELS.find((l) => l.id === levelId);
+  if (!level || typeof moves !== 'number') return { ok: false, message: 'Unknown level' };
+  const problem = verify(level.puzzle, level.par, moves, voxels);
+  if (problem) return { ok: false, message: problem };
+  const key = keys.campaign(user);
+  const field = String(level.id);
+  const previous = toInt((await redis.hGetAll(key))[field]);
+  if (previous === 0 || moves < previous) await redis.hSet(key, { [field]: String(moves) });
+  return { ok: true, progress: await getCampaign(user) };
 }

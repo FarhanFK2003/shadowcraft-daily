@@ -1,5 +1,5 @@
 import { context, requestExpandedMode } from '@devvit/web/client';
-import { isDateKey, puzzleNumber, utcDateKey } from '../shared/puzzle';
+import { isDateKey, puzzleNumber, utcDateKey } from '../shared/daily';
 
 const startButton = document.getElementById('start-button');
 const puzzleLabel = document.getElementById('puzzle-label');

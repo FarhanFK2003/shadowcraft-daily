@@ -1,4 +1,8 @@
+import { showToast } from '@devvit/web/client';
 import { createShadowScene } from './scene';
+import { fetchCampaign, fetchLeaderboard, fetchPuzzle, submitCampaign, submitResult } from './api';
+import { generateDailyPuzzle, puzzleNumber, utcDateKey } from '../shared/daily';
+import type { LeaderboardResponse, PlayerResult, StreakInfo } from '../shared/api';
 import { CHAPTERS, LEVELS, type Level } from '../shared/levels';
 import {
   evaluate,
@@ -14,7 +18,9 @@ import {
   isUnlocked,
   levelStars,
   loadLocalProgress,
+  mergeProgress,
   nextLevelId,
+  sanitize,
   saveLocalProgress,
   totalStars,
   type CampaignProgress,
@@ -60,6 +66,14 @@ const el = {
   completeDetail: requireElement('complete-detail', HTMLParagraphElement),
   completePrimary: requireElement('complete-primary', HTMLButtonElement),
   completeSecondary: requireElement('complete-secondary', HTMLButtonElement),
+  completeRetry: requireElement('complete-retry', HTMLButtonElement),
+  completeStatus: requireElement('complete-status', HTMLParagraphElement),
+  resultStats: requireElement('result-stats', HTMLDivElement),
+  statMoves: requireElement('stat-moves', HTMLSpanElement),
+  statTime: requireElement('stat-time', HTMLSpanElement),
+  statStreak: requireElement('stat-streak', HTMLSpanElement),
+  leaderboard: requireElement('leaderboard', HTMLOListElement),
+  openLeaderboard: requireElement('open-leaderboard', HTMLButtonElement),
 };
 
 const view = createShadowScene(el.canvas);
@@ -72,7 +86,16 @@ type Session = {
   puzzle: Puzzle;
   par: number;
   level: Level | null;
+  /** Set for the daily challenge. */
+  dailyDate: string | null;
 };
+
+// Server state (daily challenge, identity). Falls back to offline play.
+let online = false;
+let username: string | null = null;
+let dailyDate = utcDateKey();
+let dailyResult: PlayerResult | null = null;
+let streak: StreakInfo = { current: 0, longest: 0 };
 
 let progress: CampaignProgress = loadLocalProgress();
 let session: Session | null = null;
@@ -106,8 +129,19 @@ function startLevel(level: Level): void {
   el.eyebrow.textContent = `Chapter ${level.chapter + 1} · ${CHAPTERS[level.chapter] ?? ''}`;
   el.title.textContent = `${level.id}. ${level.title}`;
   el.tip.textContent = level.tip;
-  startSession({ puzzle: level.puzzle, par: level.par, level });
+  startSession({ puzzle: level.puzzle, par: level.par, level, dailyDate: null });
   showScreen('play');
+}
+
+function startDaily(): void {
+  const { puzzle, par } = generateDailyPuzzle(dailyDate);
+  el.eyebrow.textContent = 'Daily challenge';
+  el.title.textContent = `ShadowCraft #${puzzleNumber(dailyDate)}`;
+  el.tip.textContent = 'One structure, two shadows. Match both walls in as few moves as you can.';
+  startSession({ puzzle, par, level: null, dailyDate });
+  showScreen('play');
+  // Starts the server-side timer; failures leave the game playable offline.
+  if (online) fetchPuzzle(true).catch((error: unknown) => console.error('Daily start failed:', error));
 }
 
 // ---------------------------------------------------------------------------
@@ -173,7 +207,7 @@ function checkSolved(): void {
   if (!evaluate(session.puzzle, currentVoxels()).solved) return;
   solved = true;
   view.showGhost(null, false);
-  window.setTimeout(() => showLevelComplete(), 450);
+  window.setTimeout(() => (session?.dailyDate ? showDailyComplete() : showLevelComplete()), 450);
 }
 
 // ---------------------------------------------------------------------------
@@ -350,6 +384,140 @@ function renderLevels(): void {
   );
 }
 
+function openSheet(eyebrow: string, title: string, stars: number | null, detail: string): void {
+  el.completeEyebrow.textContent = eyebrow;
+  el.completeTitle.textContent = title;
+  el.completeStars.replaceChildren(...(stars === null ? [] : starIcons(stars)));
+  el.completeDetail.textContent = detail;
+  el.resultStats.hidden = true;
+  el.leaderboard.replaceChildren();
+  el.completeStatus.textContent = '';
+  el.completeRetry.hidden = true;
+  el.completeSecondary.hidden = false;
+  el.complete.hidden = false;
+}
+
+function formatTime(ms: number): string {
+  const total = Math.floor(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : 'unknown error';
+}
+
+function showStats(result: PlayerResult): void {
+  el.statMoves.textContent = String(result.moves);
+  el.statTime.textContent = formatTime(result.timeMs);
+  el.statStreak.textContent = String(streak.current);
+  el.resultStats.hidden = false;
+}
+
+function leaderboardRow(rank: number, name: string, rowMoves: number, timeSec: number, isPlayer: boolean): HTMLLIElement {
+  const item = document.createElement('li');
+  item.className = isPlayer ? 'row player' : 'row';
+  const cells: [string, string][] = [
+    ['rank', `#${rank}`],
+    ['name', `u/${name}`],
+    ['moves', `${rowMoves} mv`],
+    ['time', formatTime(timeSec * 1000)],
+  ];
+  for (const [className, text] of cells) {
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = text;
+    item.append(span);
+  }
+  return item;
+}
+
+function renderLeaderboard(board: LeaderboardResponse): void {
+  el.leaderboard.replaceChildren(
+    ...board.entries.map((e) => leaderboardRow(e.rank, e.username, e.moves, e.timeSec, e.username === username))
+  );
+  const player = board.player;
+  if (player && !board.entries.some((e) => e.username === player.username)) {
+    el.leaderboard.append(leaderboardRow(player.rank, player.username, player.moves, player.timeSec, true));
+  }
+  el.completeStatus.textContent = board.total
+    ? `${board.total} solver${board.total === 1 ? '' : 's'} today`
+    : 'No solves yet today. Be the first.';
+}
+
+async function loadLeaderboard(): Promise<void> {
+  if (!online) {
+    el.completeStatus.textContent = 'Leaderboard unavailable offline.';
+    return;
+  }
+  el.completeStatus.textContent = 'Loading leaderboard…';
+  try {
+    renderLeaderboard(await fetchLeaderboard(dailyDate));
+  } catch (error) {
+    el.completeStatus.textContent = `Couldn’t load leaderboard: ${errorText(error)}`;
+  }
+}
+
+async function submitDaily(date: string, finalMoves: number, finalVoxels: Voxel[]): Promise<void> {
+  if (!online || !username) {
+    el.completeStatus.textContent = online ? 'Log in to Reddit to save your result.' : 'Offline: result not saved.';
+    return;
+  }
+  el.completeRetry.hidden = true;
+  el.completeStatus.textContent = 'Saving result…';
+  try {
+    const response = await submitResult({ date, moves: finalMoves, voxels: finalVoxels });
+    streak = response.streak;
+    dailyResult = response.result;
+    showStats(response.result);
+    if (!response.firstCompletion) {
+      el.completeDetail.textContent = response.improved ? 'New personal best for today.' : 'Your best result today is kept.';
+    }
+    await loadLeaderboard();
+  } catch (error) {
+    el.completeStatus.textContent = `Couldn’t save result: ${errorText(error)}`;
+    el.completeRetry.hidden = false;
+    el.completeRetry.onclick = () => void submitDaily(date, finalMoves, finalVoxels);
+  }
+}
+
+function showDailyComplete(): void {
+  if (!session?.dailyDate) return;
+  const stars = starsFor(moves, session.par);
+  openSheet(
+    `Daily challenge · #${puzzleNumber(session.dailyDate)}`,
+    'Shadows matched',
+    stars,
+    `${moves} move${moves === 1 ? '' : 's'} · par ${session.par}`
+  );
+  el.completePrimary.textContent = 'Done';
+  el.completePrimary.onclick = () => showScreen('home');
+  el.completeSecondary.textContent = 'Replay';
+  el.completeSecondary.onclick = () => {
+    el.complete.hidden = true;
+    reset();
+  };
+  void submitDaily(session.dailyDate, moves, currentVoxels());
+}
+
+function showLeaderboardSheet(): void {
+  openSheet(`Daily challenge · #${puzzleNumber(dailyDate)}`, 'Today’s leaderboard', null, '');
+  if (dailyResult) showStats(dailyResult);
+  el.completeSecondary.hidden = true;
+  el.completePrimary.textContent = 'Close';
+  el.completePrimary.onclick = () => (el.complete.hidden = true);
+  void loadLeaderboard();
+}
+
+function syncCampaign(levelId: number, finalMoves: number, finalVoxels: Voxel[]): void {
+  if (!online || !username) return;
+  submitCampaign({ levelId, moves: finalMoves, voxels: finalVoxels })
+    .then((response) => {
+      progress = mergeProgress(progress, sanitize(response.progress));
+      saveLocalProgress(progress);
+    })
+    .catch((error: unknown) => console.error('Campaign sync failed:', error));
+}
+
 function showLevelComplete(): void {
   if (!session?.level) return;
   const level = session.level;
@@ -359,6 +527,8 @@ function showLevelComplete(): void {
     progress = { ...progress, [level.id]: moves };
     saveLocalProgress(progress);
   }
+  syncCampaign(level.id, moves, currentVoxels());
+  openSheet(`Level ${level.id} · ${level.title}`, '', stars, '');
   el.completeEyebrow.textContent = `Level ${level.id} · ${level.title}`;
   el.completeTitle.textContent = stars === 3 ? 'Perfect projection' : 'Level complete';
   el.completeStars.replaceChildren(...starIcons(stars));
@@ -379,18 +549,48 @@ function showLevelComplete(): void {
 el.menu.addEventListener('click', () => showScreen('home'));
 el.openCampaign.addEventListener('click', () => showScreen('levels'));
 el.levelsBack.addEventListener('click', () => showScreen('home'));
-el.openDaily.disabled = true;
-el.dailySub.textContent = 'Coming soon';
+el.openDaily.addEventListener('click', startDaily);
+el.openLeaderboard.addEventListener('click', showLeaderboardSheet);
+
+function renderDailyCard(): void {
+  const number = `#${puzzleNumber(dailyDate)}`;
+  const streakText = streak.current ? ` · ${streak.current}-day streak` : '';
+  el.dailySub.textContent = dailyResult
+    ? `${number} · solved in ${dailyResult.moves} moves${streakText}`
+    : `${number} · a new structure every day${streakText}`;
+  el.openLeaderboard.hidden = !online;
+}
 
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
 
+async function loadServerState(): Promise<void> {
+  try {
+    const [puzzle, campaign] = await Promise.all([fetchPuzzle(false), fetchCampaign()]);
+    online = true;
+    username = puzzle.username;
+    dailyDate = puzzle.date;
+    dailyResult = puzzle.result;
+    streak = puzzle.streak;
+    progress = mergeProgress(progress, sanitize(campaign.progress));
+    saveLocalProgress(progress);
+  } catch (error) {
+    console.error('Server unavailable, playing offline:', error);
+    showToast('Offline mode: progress is saved on this device only');
+  }
+  renderDailyCard();
+  if (document.body.dataset.screen === 'home') renderHome();
+  if (document.body.dataset.screen === 'levels') renderLevels();
+}
+
 const firstLevel = LEVELS.find((l) => l.id === nextLevelId(progress)) ?? LEVELS[0];
 if (firstLevel) {
-  startSession({ puzzle: firstLevel.puzzle, par: firstLevel.par, level: firstLevel });
+  startSession({ puzzle: firstLevel.puzzle, par: firstLevel.par, level: firstLevel, dailyDate: null });
 }
 showScreen('home');
+renderDailyCard();
+void loadServerState();
 
 new ResizeObserver(() => view.resize()).observe(el.canvas);
 view.renderer.setAnimationLoop((time: number) => view.render(time));

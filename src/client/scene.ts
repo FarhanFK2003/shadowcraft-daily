@@ -9,7 +9,7 @@ const COLORS = {
   slab: 0xdedad2,
   gridLine: 0x2a2c30,
   concrete: [0x9a9894, 0x8f8d89, 0xa3a19c],
-  graphite: 0x4b4e53,
+  graphite: 0x66696e,
   amber: 0xe0892b,
 } as const;
 
