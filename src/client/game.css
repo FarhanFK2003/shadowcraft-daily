@@ -1184,7 +1184,7 @@ button[hidden] {
   }
 
   .daily-sheet > * {
-    width: auto;
+    width: 100%;
     margin-inline: 0;
   }
 
