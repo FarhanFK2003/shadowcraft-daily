@@ -11,7 +11,7 @@
     <title>ShadowCraft</title>
     <link rel="stylesheet" type="text/css" href="game.css" />
   </head>
-  <body>
+  <body class="loading">
     <canvas id="scene"></canvas>
 
     <header class="hud hud-top">
@@ -19,18 +19,31 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <h1 class="brand-name">ShadowCraft</h1>
       </div>
-      <div class="stat">
-        <span class="stat-label">Moves</span>
-        <span class="stat-value" id="moves-value">0</span>
+      <div class="stats-bar">
+        <div class="stat">
+          <span class="stat-label">Moves</span>
+          <span class="stat-value" id="moves-value">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Streak</span>
+          <span class="stat-value" id="streak-value">0</span>
+        </div>
+        <button class="icon-button" id="ranks-button" aria-label="Leaderboard" title="Leaderboard">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z" />
+            <path d="M17 6h3a3 3 0 0 1-3 4M7 6H4a3 3 0 0 0 3 4" />
+          </svg>
+        </button>
       </div>
     </header>
 
     <aside class="target-card" aria-label="Target shadow">
       <div class="card-head">
-        <span class="card-label">Target</span>
+        <span class="card-label" id="target-label">Target</span>
         <span class="score" id="score-value">0%</span>
       </div>
       <canvas id="target-canvas" width="1" height="1"></canvas>
+      <p class="loading-text">Loading puzzle…</p>
       <div class="meter"><div class="meter-fill" id="meter-fill"></div></div>
       <div class="legend">
         <span><i class="dot dot-target"></i>Target</span>
@@ -55,11 +68,22 @@
       </div>
     </footer>
 
-    <div class="victory" id="victory" hidden>
-      <div class="victory-card" role="dialog" aria-labelledby="victory-title">
-        <h2 id="victory-title">Shadow matched!</h2>
-        <p id="victory-detail"></p>
-        <button class="primary" id="play-again">Play again</button>
+    <div class="modal" id="modal" hidden>
+      <div class="modal-card" role="dialog" aria-labelledby="modal-title">
+        <h2 id="modal-title"></h2>
+        <p class="modal-detail" id="modal-detail"></p>
+        <div class="result-stats" id="modal-stats" hidden>
+          <div><span class="stat-value" id="stat-moves">0</span><span class="stat-label">Moves</span></div>
+          <div><span class="stat-value" id="stat-time">0:00</span><span class="stat-label">Time</span></div>
+          <div><span class="stat-value" id="stat-streak">0</span><span class="stat-label">Streak</span></div>
+        </div>
+        <ol class="leaderboard" id="leaderboard"></ol>
+        <p class="modal-status" id="modal-status" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button class="secondary" id="retry" hidden>Retry</button>
+          <button class="secondary" id="close-modal">Close</button>
+          <button class="primary" id="play-again" hidden>Play again</button>
+        </div>
       </div>
     </div>
 

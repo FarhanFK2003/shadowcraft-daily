@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { BOARD_SIZE, SHAPES, SHAPE_KINDS, type ShapeDef } from './puzzle';
+import { BOARD_SIZE, LIGHT_POSITION, SHAPE_KINDS } from '../shared/puzzle';
+import { SHAPES, type ShapeDef } from './puzzle';
 
 export type PuzzleShape = {
   def: ShapeDef;
@@ -17,7 +18,7 @@ export type GameScene = {
 };
 
 /** Position of the shadow-casting key light; also defines the scoring projection. */
-export const KEY_LIGHT_POSITION = new THREE.Vector3(-7, 11, 3);
+export const KEY_LIGHT_POSITION = new THREE.Vector3(...LIGHT_POSITION);
 
 const COLORS = {
   background: 0x0a0f1c,

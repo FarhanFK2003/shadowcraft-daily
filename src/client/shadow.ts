@@ -1,12 +1,6 @@
 import * as THREE from 'three';
-import {
-  BOARD_SIZE,
-  SHAPES,
-  SHAPE_KINDS,
-  maskFromRgba,
-  poseFor,
-  type Arrangement,
-} from './puzzle';
+import { BOARD_SIZE, SHAPE_KINDS, maskFromRgba, type Arrangement } from '../shared/puzzle';
+import { SHAPES, poseFor } from './puzzle';
 
 /** Resolution of the square silhouette masks used for scoring. */
 export const MASK_SIZE = 256;
@@ -65,7 +59,7 @@ export function createShadowScorer(
 
   const render = (arrangement: Arrangement, out: Uint8Array): Uint8Array => {
     for (const { kind, mesh } of meshes) {
-      const pose = poseFor(SHAPES[kind], arrangement[kind]);
+      const pose = poseFor(kind, arrangement[kind]);
       mesh.position.copy(pose.position);
       mesh.quaternion.copy(pose.quaternion);
     }

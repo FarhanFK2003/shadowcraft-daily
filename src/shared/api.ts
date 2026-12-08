@@ -1,18 +1,59 @@
-export type InitResponse = {
-  type: "init";
-  postId: string;
-  count: number;
+import type { Arrangement } from './puzzle';
+
+export type PlayerResult = {
+  moves: number;
+  timeMs: number;
+  /** Server-verified similarity (%); a verified exact match is 100. */
+  score: number;
+  completedAt: number;
+};
+
+export type StreakInfo = {
+  current: number;
+  longest: number;
+};
+
+export type LeaderboardEntry = {
+  rank: number;
   username: string;
+  moves: number;
+  timeSec: number;
 };
 
-export type IncrementResponse = {
-  type: "increment";
-  postId: string;
-  count: number;
+export type PuzzleResponse = {
+  type: 'puzzle';
+  date: string;
+  number: number;
+  username: string | null;
+  result: PlayerResult | null;
+  streak: StreakInfo;
 };
 
-export type DecrementResponse = {
-  type: "decrement";
-  postId: string;
-  count: number;
+export type SubmitRequest = {
+  date: string;
+  moves: number;
+  arrangement: Arrangement;
+};
+
+export type SubmitResponse = {
+  type: 'submit';
+  result: PlayerResult;
+  /** True when this submission replaced the stored result with a better one. */
+  improved: boolean;
+  firstCompletion: boolean;
+  streak: StreakInfo;
+  rank: number | null;
+};
+
+export type LeaderboardResponse = {
+  type: 'leaderboard';
+  date: string;
+  total: number;
+  entries: LeaderboardEntry[];
+  player: LeaderboardEntry | null;
+};
+
+export type ErrorResponse = {
+  status: 'error';
+  message: string;
 };
