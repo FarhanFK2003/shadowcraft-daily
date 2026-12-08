@@ -1,17 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-
-export type ShapeKind = 'cube' | 'sphere' | 'cylinder';
+import { BOARD_SIZE, SHAPES, SHAPE_KINDS, type ShapeDef } from './puzzle';
 
 export type PuzzleShape = {
-  kind: ShapeKind;
-  label: string;
-  color: THREE.Color;
+  def: ShapeDef;
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
-  /** Resting height of the object's centre above the board. */
-  baseY: number;
-  /** Radius of the selection ring drawn on the board under the object. */
-  footprint: number;
 };
 
 export type GameScene = {
@@ -23,7 +16,8 @@ export type GameScene = {
   resize: () => void;
 };
 
-export const BOARD_SIZE = 10;
+/** Position of the shadow-casting key light; also defines the scoring projection. */
+export const KEY_LIGHT_POSITION = new THREE.Vector3(-7, 11, 3);
 
 const COLORS = {
   background: 0x0a0f1c,
@@ -53,13 +47,13 @@ function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
 }
 
 function addLights(scene: THREE.Scene): void {
-  const fill = new THREE.HemisphereLight(COLORS.skyFill, COLORS.groundFill, 0.55);
+  const fill = new THREE.HemisphereLight(COLORS.skyFill, COLORS.groundFill, 0.35);
   scene.add(fill);
 
   // Key light: the shadow-casting "sun". Placed to the left so shadows fall
   // toward the right of the screen where they are clearly visible.
   const key = new THREE.DirectionalLight(COLORS.keyLight, 2.6);
-  key.position.set(-7, 11, 3);
+  key.position.copy(KEY_LIGHT_POSITION);
   key.target.position.set(0, 0, 0);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
@@ -126,7 +120,7 @@ function addBoard(scene: THREE.Scene): void {
     color: COLORS.boardTop,
     roughness: 0.85,
     metalness: 0,
-    envMapIntensity: 0.25,
+    envMapIntensity: 0.1,
   });
   const side = new THREE.MeshStandardMaterial({
     color: COLORS.boardSide,
@@ -140,66 +134,21 @@ function addBoard(scene: THREE.Scene): void {
   scene.add(board, createGridLines(), createBorder());
 }
 
-function createShape(
-  kind: ShapeKind,
-  label: string,
-  color: number,
-  geometry: THREE.BufferGeometry,
-  baseY: number,
-  footprint: number,
-  x: number,
-  z: number
-): PuzzleShape {
+function createShape(def: ShapeDef): PuzzleShape {
   const material = new THREE.MeshPhysicalMaterial({
-    color,
+    color: def.color,
     roughness: 0.32,
     metalness: 0,
     clearcoat: 0.6,
     clearcoatRoughness: 0.2,
-    emissive: color,
+    emissive: def.color,
     emissiveIntensity: 0,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.position.set(x, baseY, z);
+  const mesh = new THREE.Mesh(def.geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  mesh.name = kind;
-  return { kind, label, color: new THREE.Color(color), mesh, baseY, footprint };
-}
-
-function createShapes(): PuzzleShape[] {
-  return [
-    createShape(
-      'cube',
-      'Cube',
-      0xff6b5b,
-      new THREE.BoxGeometry(1.6, 1.6, 1.6),
-      0.8,
-      1.35,
-      -2.5,
-      -1
-    ),
-    createShape(
-      'sphere',
-      'Sphere',
-      0xffc24b,
-      new THREE.SphereGeometry(0.95, 48, 32),
-      0.95,
-      1.25,
-      2.5,
-      -2
-    ),
-    createShape(
-      'cylinder',
-      'Cylinder',
-      0x2fd1b5,
-      new THREE.CylinderGeometry(0.75, 0.75, 1.9, 48),
-      0.95,
-      1.05,
-      0.5,
-      2.5
-    ),
-  ];
+  mesh.name = def.kind;
+  return { def, mesh };
 }
 
 function createSelectionRing(): THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> {
@@ -250,7 +199,7 @@ export function createGameScene(canvas: HTMLCanvasElement): GameScene {
   addLights(scene);
   addBoard(scene);
 
-  const shapes = createShapes();
+  const shapes = SHAPE_KINDS.map((kind) => createShape(SHAPES[kind]));
   shapes.forEach((shape) => scene.add(shape.mesh));
 
   const selectionRing = createSelectionRing();

@@ -13,19 +13,56 @@
   </head>
   <body>
     <canvas id="scene"></canvas>
+
     <header class="hud hud-top">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <h1 class="brand-name">ShadowCraft</h1>
       </div>
-      <p class="tagline">Shape the shadow</p>
+      <div class="stat">
+        <span class="stat-label">Moves</span>
+        <span class="stat-value" id="moves-value">0</span>
+      </div>
     </header>
+
+    <aside class="target-card" aria-label="Target shadow">
+      <div class="card-head">
+        <span class="card-label">Target</span>
+        <span class="score" id="score-value">0%</span>
+      </div>
+      <canvas id="target-canvas" width="1" height="1"></canvas>
+      <div class="meter"><div class="meter-fill" id="meter-fill"></div></div>
+      <div class="legend">
+        <span><i class="dot dot-target"></i>Target</span>
+        <span><i class="dot dot-player"></i>Yours</span>
+      </div>
+    </aside>
+
     <footer class="hud hud-bottom">
       <div class="selection-pill" id="selection-pill" aria-live="polite">
         <span class="swatch" id="selection-swatch"></span>
         <span id="selection-label">Tap a shape to select it</span>
       </div>
+      <div class="controls">
+        <button class="control" id="rotate-left" aria-label="Rotate left" title="Rotate left (Q)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 1 1 1.5 7" /><path d="M4 4v5h5" /></svg>
+        </button>
+        <button class="control" id="rotate-right" aria-label="Rotate right" title="Rotate right (E)" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8 8 0 1 0-1.5 7" /><path d="M20 4v5h-5" /></svg>
+        </button>
+        <button class="control control-text" id="tip" title="Tip over (T)" disabled>Tip</button>
+        <button class="control control-text" id="reset" title="Reset puzzle">Reset</button>
+      </div>
     </footer>
+
+    <div class="victory" id="victory" hidden>
+      <div class="victory-card" role="dialog" aria-labelledby="victory-title">
+        <h2 id="victory-title">Shadow matched!</h2>
+        <p id="victory-detail"></p>
+        <button class="primary" id="play-again">Play again</button>
+      </div>
+    </div>
+
     <script type="module" src="game.ts"></script>
   </body>
 </html>
