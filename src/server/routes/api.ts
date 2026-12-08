@@ -96,8 +96,12 @@ api.post('/submit', async (c) => {
 
     const outcome = await submitResult(username, date, moves, voxels);
     if (!outcome.ok) {
+      console.warn(`daily submit rejected ${JSON.stringify({ user: username, date, moves, reason: outcome.message })}`);
       return c.json<ErrorResponse>({ status: 'error', message: outcome.message }, outcome.status);
     }
+    console.log(
+      `daily submit ${JSON.stringify({ user: username, date, moves, timeMs: outcome.result.timeMs, stored: outcome.result.moves, improved: outcome.improved, firstCompletion: outcome.firstCompletion, streak: outcome.streak, rank: outcome.rank })}`
+    );
     return c.json<SubmitResponse>({
       type: 'submit',
       result: outcome.result,
