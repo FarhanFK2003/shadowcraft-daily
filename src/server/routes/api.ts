@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { reddit } from '@devvit/web/server';
+import { context, reddit } from '@devvit/web/server';
 import type {
   ErrorResponse,
   LeaderboardResponse,
@@ -27,8 +27,21 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Unknown error';
 }
 
+/**
+ * The puzzle a post shows: the date stored in its postData while that puzzle
+ * is still submittable (today or yesterday), otherwise today's puzzle.
+ */
+function activePuzzleDate(): string {
+  const today = utcDateKey();
+  const postDate = context.postData?.puzzleDate;
+  if (isDateKey(postDate) && (postDate === today || postDate === previousDateKey(today))) {
+    return postDate;
+  }
+  return today;
+}
+
 api.get('/puzzle', async (c) => {
-  const date = utcDateKey();
+  const date = activePuzzleDate();
   try {
     const username = (await reddit.getCurrentUsername()) ?? null;
     if (!username) {
